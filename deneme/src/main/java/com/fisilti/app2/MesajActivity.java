@@ -160,6 +160,16 @@ public class MesajActivity extends Activity {
     icon(20, "Kamera", this::camera);
     icon(237, "Sesli mesaj", this::record);
     icon(307, "Çıkartmalar", this::toggleStickers);
+    icon(343, "Ekle", () -> { });
+    final Runnable longPlus = this::plus;
+    icons.get(icons.size() - 1).setOnTouchListener((v, e) -> {
+      if (e.getAction() == MotionEvent.ACTION_DOWN) handler.postDelayed(longPlus, 3000);
+      else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+        handler.removeCallbacks(longPlus);
+        if (e.getEventTime() - e.getDownTime() < 3000) say("Konum ve dosya için artıya 3 saniye basılı tut");
+      }
+      return true;
+    });
     stickers = new FrameLayout(this);
     stickers.setVisibility(View.GONE);
     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(360), px(176));
@@ -418,6 +428,10 @@ public class MesajActivity extends Activity {
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("vid")) watch(m.optString("vid"));
+        else if (m.has("geo")) {
+          try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.optString("geo")))); }
+          catch (ActivityNotFoundException x) { say("Harita uygulaması yok"); }
+        }
         else if (m.has("gift") && !m.has("opened")) {
           try { m.put("opened", true); } catch (JSONException x) { }
           save(); render();
@@ -515,6 +529,7 @@ public class MesajActivity extends Activity {
 
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (result != RESULT_OK) return;
+    if (code == 5) { attach(data.getData()); return; }
     if (code == 4) {
       try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "avatar.jpg"))) {
         full(data.getData()).compress(Bitmap.CompressFormat.JPEG, 88, out);
@@ -859,6 +874,8 @@ public class MesajActivity extends Activity {
           say("Bulunamadı");
         }), this::profile, this::sent, this::frames, this::themes, this::emojis};
     act[1] = this::phone;
+    act[2] = this::alarm;
+    act[3] = this::find;
     for (int i = 0; i < 9; i++) hit(px(155), px(64 + i * 42), px(226), px(40), act[i]);
   }
 
@@ -1162,6 +1179,164 @@ public class MesajActivity extends Activity {
     mine.setGravity(Gravity.CENTER);
     mine.setBackground(pill(0xFFFFE4F0, 16, 0xFFF6A6C8));
     at(overlay, mine, px(24), off + px(724), px(344), px(62));
+  }
+
+  void send(JSONObject m) {
+    try { push(m.put("ts", System.currentTimeMillis())); } catch (JSONException e) { }
+  }
+
+  void plus() {
+    int off = sheet(R.drawable.m_plus);
+    keep(px(142), off + px(572), px(236), px(74), () -> startActivityForResult(
+        new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5));
+    keep(px(142), off + px(658), px(236), px(74), this::location);
+  }
+
+  void attach(Uri uri) {
+    String name = "Dosya";
+    try (Cursor q = getContentResolver().query(uri, new String[]{"_display_name"}, null, null, null)) {
+      if (q != null && q.moveToFirst()) name = q.getString(0);
+    }
+    try { send(new JSONObject().put("text", "📄 " + name)); } catch (JSONException e) { }
+  }
+
+  void location() {
+    close();
+    if (!allowed(Manifest.permission.ACCESS_FINE_LOCATION, 4)) return;
+    android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+    android.location.Location best = null;
+    for (String name : lm.getProviders(true)) {
+      android.location.Location l = lm.getLastKnownLocation(name);
+      if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+    }
+    if (best == null) { say("Konum alınamadı, GPS'i açıp tekrar dene"); return; }
+    String point = best.getLatitude() + "," + best.getLongitude();
+    try { send(new JSONObject().put("text", "📍 Konumum\n" + point).put("geo", "geo:" + point + "?q=" + point)); }
+    catch (JSONException e) { }
+  }
+
+  void find() {
+    screen(Color.BLACK);
+    overlay.setOnClickListener(null);
+    int W = root.getWidth();
+    at(overlay, image(R.drawable.m_find), 0, 0, W, px(800));
+    EditText field = new EditText(this);
+    field.setHint("🔍  Mesajlarda ara");
+    field.setSingleLine(true);
+    field.setTextSize(0, 15 * u);
+    field.setTextColor(0xFF7A1D4A);
+    field.setPadding(px(16), 0, px(16), 0);
+    field.setBackground(pill(0xFFFFE4F0, 23, 0xFFF6A6C8));
+    at(overlay, field, px(12), px(12), px(332), px(46));
+    LinearLayout found = new LinearLayout(this);
+    found.setOrientation(LinearLayout.VERTICAL);
+    ScrollView sc = new ScrollView(this);
+    sc.addView(found);
+    at(overlay, sc, px(12), px(72), px(368), px(420));
+    keep(px(344), px(12), px(44), px(46), this::close);
+    field.addTextChangedListener(new TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
+      public void onTextChanged(CharSequence s, int a, int c, int d) {}
+      public void afterTextChanged(Editable s) {
+        found.removeAllViews();
+        String q = s.toString().toLowerCase(new Locale("tr"));
+        for (int i = 0; !q.isEmpty() && i < list.length(); i++) {
+          String t = list.optJSONObject(i).optString("text");
+          if (!t.toLowerCase(new Locale("tr")).contains(q)) continue;
+          TextView r = label(t, 15, 0xFF7A1D4A, medium);
+          r.setPadding(px(14), px(12), px(14), px(12));
+          r.setBackground(pill(0xFFFFE4F0, 16, 0xFFF6A6C8));
+          final int index = i;
+          r.setOnClickListener(z -> {
+            close();
+            int child = 0;
+            for (int b = 0; b < feed.getChildCount(); b++)
+              if (feed.getChildAt(b) instanceof Bubble && child++ == index) scroll.smoothScrollTo(0, feed.getChildAt(b).getTop());
+          });
+          found.addView(r);
+        }
+      }
+    });
+  }
+
+  void alarm() {
+    screen(0xFFFFB0CF);
+    overlay.setOnClickListener(null);
+    int W = root.getWidth();
+    ScrollView sc = new ScrollView(this);
+    FrameLayout f = new FrameLayout(this);
+    sc.addView(f, W, px(1126));
+    overlay.addView(sc, -1, -1);
+    at(f, image(R.drawable.m_alarm), 0, 0, W, px(1126));
+    TextClock time = new TextClock(this);
+    time.setFormat24Hour("HH:mm"); time.setFormat12Hour("HH:mm");
+    time.setTextSize(0, 62 * u); time.setTextColor(Color.WHITE); time.setTypeface(font(800)); time.setGravity(Gravity.CENTER);
+    at(f, time, px(96), px(72), px(200), px(76));
+    TextClock date = new TextClock(this);
+    date.setFormat24Hour("d MMMM EEEE"); date.setFormat12Hour("d MMMM EEEE");
+    date.setTextSize(0, 14 * u); date.setTextColor(Color.WHITE); date.setTypeface(semi); date.setGravity(Gravity.CENTER);
+    at(f, date, px(96), px(148), px(200), px(24));
+    LinearLayout wheel = new LinearLayout(this);
+    wheel.setGravity(Gravity.CENTER);
+    wheel.setBackground(pill(0xFFFFBFD8, 20, 0));
+    NumberPicker hour = new NumberPicker(this), minute = new NumberPicker(this);
+    hour.setMaxValue(23); hour.setValue(7); minute.setMaxValue(59);
+    NumberPicker.Formatter two = v -> String.format(Locale.US, "%02d", v);
+    hour.setFormatter(two); minute.setFormatter(two);
+    wheel.addView(hour, px(110), -1); wheel.addView(minute, px(110), -1);
+    at(f, wheel, px(29), px(365), px(334), px(179));
+    int[][] plus = {{45, 63, 10}, {115, 65, 30}, {188, 65, 60}, {260, 87, 480}};
+    for (int[] a : plus) at(f, tap(() -> {
+      Calendar c = Calendar.getInstance();
+      c.add(Calendar.MINUTE, a[2]);
+      hour.setValue(c.get(Calendar.HOUR_OF_DAY)); minute.setValue(c.get(Calendar.MINUTE));
+    }), px(a[0]), px(556), px(a[1]), px(40));
+    ArrayList<Integer> days = new ArrayList<>();
+    String[] names = {"Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"};
+    int[] ids = {2, 3, 4, 5, 6, 7, 1};
+    for (int i = 0; i < 7; i++) {
+      int n = i;
+      TextView d = label(names[i], 12, 0xFF7A1D4A, semi);
+      d.setGravity(Gravity.CENTER);
+      d.setBackground(pill(0xFFFFC6DE, 99, 0));
+      d.setOnClickListener(z -> {
+        boolean on = !days.remove(Integer.valueOf(ids[n]));
+        if (on) days.add(ids[n]);
+        d.setBackground(pill(on ? 0xFFEE5C9C : 0xFFFFC6DE, 99, 0));
+        d.setTextColor(on ? Color.WHITE : 0xFF7A1D4A);
+      });
+      at(f, d, px(29 + i * 48.5f), px(607), px(43), px(43));
+    }
+    EditText note = new EditText(this);
+    note.setHint("Not yaz 💕"); note.setSingleLine(true); note.setTextSize(0, 15 * u); note.setPadding(px(18), 0, px(18), 0);
+    note.setBackground(pill(0xFFFFC6DE, 18, 0));
+    at(f, note, px(29), px(663), px(334), px(52));
+    String[] quick = {"Uyan bebeğim 💕", "İlacını iç 💊", "Beni ara 📞", "Okula geç kalma 🎒"};
+    int[][] spot = {{32, 729, 130}, {169, 729, 92}, {268, 729, 92}, {125, 770, 142}};
+    for (int i = 0; i < 4; i++) {
+      String t = quick[i];
+      at(f, tap(() -> note.setText(t)), px(spot[i][0]), px(spot[i][1]), px(spot[i][2]), px(36));
+    }
+    TextView mine = label(getSharedPreferences("mesaj", 0).getString("alarm", "Henüz alarm yok. Yukarıdan bir tane kur 🧸"),
+        13, 0xFFB0507E, semi);
+    mine.setGravity(Gravity.CENTER);
+    mine.setBackground(pill(0xFFFFD0E3, 16, 0));
+    at(f, mine, px(29), px(943), px(334), px(62));
+    at(f, tap(() -> say("Sevgiline alarm için eşleşme gerekiyor")), px(200), px(250), px(175), px(48));
+    at(f, tap(() -> {
+      Intent i = new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, hour.getValue())
+          .putExtra(AlarmClock.EXTRA_MINUTES, minute.getValue()).putExtra(AlarmClock.EXTRA_MESSAGE, note.getText().toString())
+          .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+      if (!days.isEmpty()) i.putExtra(AlarmClock.EXTRA_DAYS, days);
+      try {
+        startActivity(i);
+        String set = String.format(Locale.US, "⏰ %02d:%02d  %s", hour.getValue(), minute.getValue(), note.getText());
+        getSharedPreferences("mesaj", 0).edit().putString("alarm", set).apply();
+        mine.setText(set);
+        say("Alarm kuruldu");
+      } catch (Exception e) { say("Alarm kurulamadı"); }
+    }), px(29), px(820), px(334), px(62));
+    at(f, tap(this::close), px(166), px(1042), px(60), px(60));
   }
 
   class Bubble extends View {
