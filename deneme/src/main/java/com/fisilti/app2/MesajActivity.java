@@ -54,7 +54,7 @@ public class MesajActivity extends Activity {
 
   Typeface font(int w) {
     if (Build.VERSION.SDK_INT >= 26)
-      return new Typeface.Builder(getAssets(), "font/dm.ttf").setFontVariationSettings("'wght' " + w + ", 'opsz' 14").build();
+      return new Typeface.Builder(getAssets(), "font/dm.ttf").setFontVariationSettings("'wght' " + w + ", 'opsz' 16").build();
     return Typeface.createFromAsset(getAssets(), "font/dm.ttf");
   }
 
@@ -70,7 +70,7 @@ public class MesajActivity extends Activity {
     back = new ImageView(this);
     back.setImageBitmap(bg);
     back.setScaleType(ImageView.ScaleType.CENTER_CROP);
-    root.addView(back, -1, -1);
+    root.addView(back, -1, getResources().getDisplayMetrics().heightPixels);
     LinearLayout col = new LinearLayout(this);
     page = col;
     col.setOrientation(LinearLayout.VERTICAL);
@@ -81,6 +81,8 @@ public class MesajActivity extends Activity {
     feed = new LinearLayout(this);
     feed.setOrientation(LinearLayout.VERTICAL);
     feed.setPadding(px(16), px(14), px(18), px(14));
+    feed.setClipChildren(false);
+    feed.setClipToPadding(false);
     scroll.addView(feed);
     col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -393,7 +395,7 @@ public class MesajActivity extends Activity {
     v.setOnTouchListener((x, e) -> g.onTouchEvent(e));
     LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
     l.gravity = Gravity.END;
-    l.topMargin = px(newDay ? 20 : 3);
+    l.topMargin = px(newDay ? 20 : 4);
     feed.addView(v, l);
     last = v;
     if (animate) {
@@ -554,17 +556,17 @@ public class MesajActivity extends Activity {
           .setIncludePad(false).setLineSpacing(22.275f * u - tp.getFontSpacing(), 1).build();
       float wide = 0;
       for (int i = 0; i < layout.getLineCount(); i++) wide = Math.max(wide, layout.getLineWidth(i));
-      float end = layout.getLineWidth(layout.getLineCount() - 1) + 78 * u;
+      float end = layout.getLineWidth(layout.getLineCount() - 1) + 62 * u;
       boolean fits = end <= max;
-      float w = Math.max(wide, fits ? end : 66 * u);
+      float w = Math.max(wide, fits ? end : 62 * u);
       if (!quote.isEmpty()) w = Math.max(w, Math.min(max, tp.measureText(quote) * 13.5f / 16.5f + 22 * u));
-      setMeasuredDimension((int) Math.ceil(w) + px(30),
-          layout.getHeight() + px(fits ? 22 : 38) + (quote.isEmpty() ? 0 : px(50)) + extra());
+      setMeasuredDimension((int) Math.ceil(w) + px(32),
+          layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(50)) + extra());
     }
 
     @Override protected void onDraw(Canvas c) {
       float w = getWidth(), h = getHeight() - extra(), big = 21 * u, small = 6 * u;
-      float tr = first ? big : small, br = isLast ? small : big;
+      float tr = first ? big : small, br = isLast ? big : small;
       if (sticker != null) {
         float k = Math.min(128 * u / sticker.getWidth(), 128 * u / sticker.getHeight());
         c.drawBitmap(sticker, null, new RectF(w - 4 * u - sticker.getWidth() * k, 4 * u, w - 4 * u, 4 * u + sticker.getHeight() * k), p);
@@ -574,7 +576,14 @@ public class MesajActivity extends Activity {
       Path shape = new Path();
       shape.addRoundRect(new RectF(u / 2, u / 2, w - u / 2, h - u / 2),
           new float[]{big, big, tr, tr, br, br, big, big}, Path.Direction.CW);
+      p.setStyle(Paint.Style.STROKE); p.setColor(0x0CB03C78);
+      c.save(); c.translate(0, 2 * u);
+      for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shape, p); }
+      c.restore();
       p.setStyle(Paint.Style.FILL); p.setColor(0xFFF06BA5); c.drawPath(shape, p);
+      c.save(); c.clipPath(shape); c.translate(0, u);
+      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0xB3FFFFFF); c.drawPath(shape, p);
+      c.restore();
       p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0x99FFFFFF); c.drawPath(shape, p);
       p.setStyle(Paint.Style.FILL);
       if (msg.has("voice")) {
@@ -615,15 +624,21 @@ public class MesajActivity extends Activity {
           c.drawText(cut, 25 * u, y + 35 * u, q);
           y += 50 * u;
         }
-        c.save(); c.translate(15 * u, y); layout.draw(c); c.restore();
+        c.save(); c.translate(16 * u, y); layout.draw(c); c.restore();
       }
-      p.setColor(0xBFFFFFFF); p.setTypeface(medium); p.setTextSize(11 * u);
-      c.drawText(time, w - 77 * u, h - 9 * u, p);
-      c.save(); c.translate(w - 32 * u, h - 20 * u); c.scale(.86f * u, .86f * u);
+      float mid = layout != null ? h - 18 * u : h - 14 * u;
+      p.setStyle(Paint.Style.FILL); p.setColor(0xD9FFFFFF); p.setTypeface(medium); p.setTextSize(11.5f * u);
+      p.setTextAlign(Paint.Align.RIGHT);
+      c.drawText(time, w - 37 * u, mid + 4 * u, p);
+      p.setTextAlign(Paint.Align.LEFT);
+      c.save(); c.translate(w - 34 * u, mid - 7 * u); c.scale(.86f * u, .86f * u);
       Path tick = new Path();
       tick.moveTo(2.5f, 8.5f); tick.rLineTo(3.5f, 3.5f); tick.rLineTo(7.5f, -8);
-      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.8f); p.setStrokeCap(Paint.Cap.ROUND);
+      tick.moveTo(8.5f, 8.5f); tick.rLineTo(3.5f, 3.5f); tick.rLineTo(7.5f, -8);
+      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.8f); p.setColor(0xFF4FD1FF);
+      p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND);
       c.drawPath(tick, p); c.restore();
+      p.setStrokeCap(Paint.Cap.BUTT);
       chip(c, w, h);
     }
 
