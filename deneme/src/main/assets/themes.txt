@@ -1,0 +1,32 @@
+pembe|Pembe|#F06BA5|#EE5C9C
+lavanta|Lavanta|#8B6CF0|#F06CC0
+nane|Nane|#35B88C|#FF7FA8
+orman|Orman|#177A62|#177A62
+okyanus|Okyanus|#1F7ADB|#1F7ADB
+gece|Gece|#7A5CF0|#7A5CF0
+seftali|Şeftali|#F28B66|#EE7A55
+cilek|Çilek|#E8334F|#E8334F
+limon|Limon|#E5B800|#FF8FB3
+bulut|Bulut|#6FA0E8|#8FB6F5
+gunbatimi|Gün batımı|#E4607D|#9A5CE8
+bogurtlen|Böğürtlen|#C23C9A|#FF6AB8
+kahve|Kahve|#B5764D|#B5764D
+kiyamet|Kıyamet|#3E8F1F|#3E8F1F
+w1|Pusu Kedi|#6936A1|#6936A1
+w2|Uykucu Tavşan|#A13662|#A13662
+w3|Dolunay|#3637A1|#3637A1
+w4|Kalpli Tavşan|#A1367F|#A1367F
+w5|Kulaklıklı Ayı|#A13648|#A13648
+w6|Deniz Günbatımı|#A1366B|#A1366B
+w7|Pencere Kedisi|#4F36A1|#4F36A1
+w8|Uyuyan Kedi|#A1367E|#A1367E
+w9|Hilal Bulutlar|#5C36A1|#5C36A1
+w10|Kutudaki Kedi|#A13661|#A13661
+w11|Telefon Direği|#7F36A1|#7F36A1
+w12|Hayalet Boba|#A1366E|#A1366E
+w13|Mor Kulaklık|#6E36A1|#6E36A1
+w14|Kelebekli Kedi|#7236A1|#7236A1
+w15|Asılı Yıldızlar|#A1369F|#A1369F
+w16|Ördek Kapüşon|#A1363D|#A1363D
+w17|Yağmurlu Pencere|#5F36A1|#5F36A1
+w18|Kiraz Çiçeği|#9736A1|#9736A1

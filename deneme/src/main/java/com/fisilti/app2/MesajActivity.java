@@ -69,6 +69,7 @@ public class MesajActivity extends Activity {
     super.onCreate(b);
     u = getResources().getDisplayMetrics().widthPixels / 392f;
     tema = getSharedPreferences("mesaj", 0).getInt("tema", 0);
+    loadThemes();
     medium = font(500); semi = font(600);
     Bitmap bg = BitmapFactory.decodeResource(getResources(), res("m_bg"));
     getWindow().setStatusBarColor(bg.getPixel(bg.getWidth() / 2, 0));
@@ -509,6 +510,7 @@ public class MesajActivity extends Activity {
       String em = emojis[k];
       hit(px(25 + 42 * k), top - px(55), px(40), px(40), () -> react(i, em));
     }
+    hit(px(319), top - px(55), px(40), px(40), () -> picker(i));
     int y = top + h + px(8);
     at(overlay, image(R.drawable.m_menu), px(118), y, px(250), px(232));
     String when = new SimpleDateFormat("EEE HH:mm", new Locale("tr")).format(new Date(m.optLong("ts")));
@@ -997,18 +999,112 @@ public class MesajActivity extends Activity {
   }
 
   int tema, tall;
-  static final String[] TEMA = {"", "_lavanta", "_nane", "_orman", "_okyanus", "_gece"};
-  static final int[] MINE = {0xFFF06BA5, 0xFF8B6CF0, 0xFF35B88C, 0xFF177A62, 0xFF1F7ADB, 0xFF7A5CF0};
-  static final int[] CHIP = {0xFFEE5C9C, 0xFFF06CC0, 0xFFFF7FA8, 0xFF177A62, 0xFF1F7ADB, 0xFF7A5CF0};
+  String[] TEMA, NAMES;
+  int[] MINE, CHIP;
+
+  List<String> lines(String file) {
+    List<String> out = new ArrayList<>();
+    try (BufferedReader r = new BufferedReader(new InputStreamReader(getAssets().open(file), "UTF-8"))) {
+      for (String l; (l = r.readLine()) != null; ) out.add(l);
+    } catch (IOException e) { }
+    return out;
+  }
+
+  void loadThemes() {
+    List<String> all = lines("themes.txt");
+    int n = all.size();
+    TEMA = new String[n]; NAMES = new String[n]; MINE = new int[n]; CHIP = new int[n];
+    for (int i = 0; i < n; i++) {
+      String[] a = all.get(i).split("\\|");
+      TEMA[i] = i == 0 ? "" : "_" + a[0];
+      NAMES[i] = a[1];
+      MINE[i] = Color.parseColor(a[2]);
+      CHIP[i] = Color.parseColor(a[3]);
+    }
+  }
 
   int res(String name) { return getResources().getIdentifier(name + TEMA[tema], "drawable", getPackageName()); }
 
+  LinearLayout panel(String title) {
+    screen(0x61000000);
+    ScrollView sc = new ScrollView(this);
+    sc.setClickable(true);
+    sc.setBackground(pill(0xFFFFE4F0, 28, 0xFFF6A6C8));
+    LinearLayout col = new LinearLayout(this);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(px(14), px(16), px(14), px(20));
+    TextView t = label(title, 22, 0xFF7A1D4A, font(800));
+    t.setGravity(Gravity.CENTER);
+    col.addView(t, -1, -2);
+    sc.addView(col);
+    overlay.addView(sc, new FrameLayout.LayoutParams(-1, tall * 4 / 5, Gravity.BOTTOM));
+    return col;
+  }
+
   void themes() {
-    new AlertDialog.Builder(this).setTitle("Tema").setSingleChoiceItems(
-        new String[]{"Pembe", "Lavanta", "Nane", "Orman", "Okyanus", "Gece"}, tema, (d, i) -> {
-          getSharedPreferences("mesaj", 0).edit().putInt("tema", i).apply();
-          d.dismiss(); recreate();
-        }).show();
+    LinearLayout col = panel("Tema");
+    GridLayout grid = null;
+    BitmapFactory.Options o = new BitmapFactory.Options();
+    o.inSampleSize = 6;
+    for (int i = 0; i < TEMA.length; i++) {
+      boolean night = TEMA[i].startsWith("_w"), first = night && !TEMA[i - 1].startsWith("_w");
+      if (i == 0 || first) {
+        TextView t = label(night ? "GECE KOLEKSİYONU" : "KLASİK TEMALAR", 12, 0xFFEE5C9C, semi);
+        t.setPadding(px(4), px(14), 0, px(8));
+        col.addView(t);
+        grid = new GridLayout(this);
+        grid.setColumnCount(3);
+        col.addView(grid);
+      }
+      int n = i;
+      LinearLayout card = new LinearLayout(this);
+      card.setOrientation(LinearLayout.VERTICAL);
+      card.setPadding(px(5), px(5), px(5), px(5));
+      card.setBackground(pill(i == tema ? 0xFFEE5C9C : 0xFFFFC6DE, 16, 0));
+      ImageView v = new ImageView(this);
+      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      v.setImageBitmap(BitmapFactory.decodeResource(getResources(),
+          getResources().getIdentifier("m_bg" + TEMA[i], "drawable", getPackageName()), o));
+      card.addView(v, -1, px(night ? 150 : 90));
+      TextView name = label(NAMES[i], 11, i == tema ? Color.WHITE : 0xFF7A1D4A, semi);
+      name.setGravity(Gravity.CENTER);
+      name.setSingleLine(true);
+      card.addView(name, -1, -2);
+      card.setOnClickListener(z -> {
+        getSharedPreferences("mesaj", 0).edit().putInt("tema", n).apply();
+        recreate();
+      });
+      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+      l.width = (root.getWidth() - px(28)) / 3 - px(8);
+      l.setMargins(px(4), px(4), px(4), px(4));
+      grid.addView(card, l);
+    }
+  }
+
+  void picker(int index) {
+    LinearLayout col = panel("Tepki emojileri");
+    for (String line : lines("emoji.txt")) {
+      String[] a = line.split("\t");
+      TextView t = label(a[0], 13, 0xFFEE5C9C, semi);
+      t.setPadding(px(4), px(12), 0, px(6));
+      col.addView(t);
+      GridLayout grid = new GridLayout(this);
+      grid.setColumnCount(6);
+      for (String em : a[1].split(" ")) {
+        TextView v = label(em, 28, Color.BLACK, Typeface.DEFAULT);
+        v.setGravity(Gravity.CENTER);
+        v.setOnClickListener(z -> {
+          close();
+          if (index >= 0) react(index, em);
+          else {
+            getSharedPreferences("mesaj", 0).edit().putString("dbl", em).apply();
+            say("Çift dokunma tepkisi: " + em);
+          }
+        });
+        grid.addView(v, (root.getWidth() - px(28)) / 6, px(52));
+      }
+      col.addView(grid);
+    }
   }
 
   void swatch(TextView t, int i, boolean on) {
@@ -1159,6 +1255,7 @@ public class MesajActivity extends Activity {
     int off = sheet(R.drawable.m_emoji);
     String[] e = {"💗", "❤️", "🧡", "💛", "💚", "💙", "💜", "🩷", "🤍", "🖤", "💖", "💕", "💞", "💓", "💘", "💝", "💔", "🫶",
         "😍", "🥰", "😘", "💋"};
+    keep(px(10), off + px(512), px(372), px(44), () -> picker(-1));
     int[] x = {53, 111, 168, 226, 283, 338}, y = {606, 662, 719, 776};
     for (int k = 0; k < e.length; k++) {
       String em = e[k];
