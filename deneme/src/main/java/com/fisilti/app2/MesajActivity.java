@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.graphics.drawable.GradientDrawable;
 import android.view.inputmethod.InputMethodManager;
 import java.io.*;
+import android.media.ExifInterface;
 import android.app.AlertDialog;
 import android.provider.AlarmClock;
 import android.database.Cursor;
@@ -67,8 +68,9 @@ public class MesajActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     u = getResources().getDisplayMetrics().widthPixels / 392f;
+    tema = getSharedPreferences("mesaj", 0).getInt("tema", 0);
     medium = font(500); semi = font(600);
-    Bitmap bg = BitmapFactory.decodeResource(getResources(), R.drawable.m_bg);
+    Bitmap bg = BitmapFactory.decodeResource(getResources(), res("m_bg"));
     getWindow().setStatusBarColor(bg.getPixel(bg.getWidth() / 2, 0));
     getWindow().setNavigationBarColor(bg.getPixel(bg.getWidth() / 2, bg.getHeight() - 1));
 
@@ -82,10 +84,16 @@ public class MesajActivity extends Activity {
     col.setOrientation(LinearLayout.VERTICAL);
     root.addView(col, -1, -1);
     FrameLayout head = new FrameLayout(this);
-    head.addView(image(R.drawable.m_top), -1, -1);
+    head.addView(image(res("m_top")), -1, -1);
     at(head, tap(() -> calling(false)), px(259), px(12), px(40), px(40));
     at(head, tap(this::videoAsk), px(304), px(12), px(40), px(40));
     at(head, tap(this::more), px(347), px(12), px(40), px(40));
+    pfp = new ImageView(this);
+    ring = new ImageView(this);
+    at(head, pfp, px(15), px(10), px(40), px(40));
+    at(head, ring, px(9), px(4), px(52), px(52));
+    at(head, tap(this::profile), px(12), px(8), px(44), px(44));
+    decorate();
     col.addView(head, -1, px(59));
 
     scroll = new ScrollView(this);
@@ -106,7 +114,7 @@ public class MesajActivity extends Activity {
     rl.leftMargin = rl.rightMargin = px(28);
     col.addView(rbar, rl);
     bar = new FrameLayout(this);
-    ImageView skin = image(R.drawable.m_c1);
+    ImageView skin = image(res("m_c1"));
     bar.addView(skin, -1, -1);
     input = new EditText(this);
     input.setBackground(null);
@@ -133,7 +141,7 @@ public class MesajActivity extends Activity {
       public void onTextChanged(CharSequence s, int a, int c, int d) {}
       public void afterTextChanged(Editable s) {
         boolean typing = s.toString().trim().length() > 0;
-        skin.setImageResource(typing ? R.drawable.m_c2 : R.drawable.m_c1);
+        skin.setImageResource(res(typing ? "m_c2" : "m_c1"));
         button.setVisibility(typing ? View.VISIBLE : View.GONE);
         photoHit.setVisibility(typing ? View.GONE : View.VISIBLE);
         for (View i : icons) i.setVisibility(typing ? View.GONE : View.VISIBLE);
@@ -168,7 +176,7 @@ public class MesajActivity extends Activity {
       @Override protected void onDraw(Canvas c) {
         int from = Math.max(0, amps.size() - 30);
         for (int i = 0; i < 30; i++)
-          bar(c, p, i * 3.8f * u, getHeight() / 2f, from + i < amps.size() ? amps.get(from + i) : 0, 0xFFEE5C9C);
+          bar(c, p, i * 3.8f * u, getHeight() / 2f, from + i < amps.size() ? amps.get(from + i) : 0, CHIP[tema]);
       }
     };
     place(recBar, wave, 138, 20, 114, 36);
@@ -181,6 +189,17 @@ public class MesajActivity extends Activity {
     try { list = new JSONArray(getSharedPreferences("mesaj", 0).getString("list", "[]")); }
     catch (JSONException e) { list = new JSONArray(); }
     render();
+    root.addOnLayoutChangeListener((v, l, t, r, b2, a, b3, c, d) -> tall = Math.max(tall, b2 - t));
+    page.setLayoutTransition(new android.animation.LayoutTransition());
+    root.addView(new Hearts(this), 1, new FrameLayout.LayoutParams(-1, -1));
+    root.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+      public void onChildViewAdded(View p, View child) {
+        if (child instanceof TextView) return;
+        child.setAlpha(0); child.setTranslationY(px(70));
+        child.animate().alpha(1).translationY(0).setDuration(280).setInterpolator(new PathInterpolator(.2f, .9f, .25f, 1)).start();
+      }
+      public void onChildViewRemoved(View p, View child) { }
+    });
   }
 
   ImageView image(int res) {
@@ -359,7 +378,7 @@ public class MesajActivity extends Activity {
     rbar.removeAllViews();
     LinearLayout col2 = new LinearLayout(this);
     col2.setOrientation(LinearLayout.VERTICAL);
-    col2.addView(label(title, 12, 0xFFEE5C9C, semi));
+    col2.addView(label(title, 12, CHIP[tema], semi));
     TextView b = label(body, 13.5f, 0xFFB0507E, medium);
     b.setSingleLine(true); b.setEllipsize(TextUtils.TruncateAt.END);
     col2.addView(b);
@@ -386,7 +405,7 @@ public class MesajActivity extends Activity {
       if (last != null) last.isLast = true;
       TextView chip = label("♡  " + (day.equals(f.format(new Date())) ? "Bugün" : day) + "  ♡", 12, Color.WHITE, semi);
       chip.setPadding(px(15), px(6), px(15), px(6));
-      chip.setBackground(pill(0xFFEE5C9C, 99, 0xA6FFFFFF));
+      chip.setBackground(pill(CHIP[tema], 99, 0xA6FFFFFF));
       LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
       l.gravity = Gravity.CENTER_HORIZONTAL;
       l.topMargin = i > 0 ? px(14) : 0;
@@ -395,13 +414,14 @@ public class MesajActivity extends Activity {
     Bubble v = new Bubble(this, m, newDay);
     GestureDetector g = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent e) { return true; }
-      @Override public boolean onDoubleTap(MotionEvent e) { react(i, "💗"); return true; }
+      @Override public boolean onDoubleTap(MotionEvent e) { react(i, getSharedPreferences("mesaj", 0).getString("dbl", "💗")); return true; }
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("vid")) watch(m.optString("vid"));
         else if (m.has("gift") && !m.has("opened")) {
           try { m.put("opened", true); } catch (JSONException x) { }
           save(); render();
+          burst(x0(v), y0(v));
         }
         return true;
       }
@@ -422,6 +442,7 @@ public class MesajActivity extends Activity {
   }
 
   void react(int i, String emoji) {
+    burst(root.getWidth() * .7f, tall * .5f);
     JSONObject m = list.optJSONObject(i);
     try {
       if (emoji.equals(m.optString("react"))) m.remove("react"); else m.put("react", emoji);
@@ -459,7 +480,7 @@ public class MesajActivity extends Activity {
     int[] a = new int[2], b = new int[2];
     v.getLocationInWindow(a); root.getLocationInWindow(b);
     int h = v.getHeight();
-    int top = Math.max(px(70), Math.min(a[1] - b[1], root.getHeight() - h - px(250)));
+    int top = Math.max(px(70), Math.min(a[1] - b[1], tall - h - px(250)));
     Bitmap shot = Bitmap.createBitmap(v.getWidth(), h, Bitmap.Config.ARGB_8888);
     v.draw(new Canvas(shot));
     overlay = new FrameLayout(this);
@@ -494,6 +515,14 @@ public class MesajActivity extends Activity {
 
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (result != RESULT_OK) return;
+    if (code == 4) {
+      try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "avatar.jpg"))) {
+        full(data.getData()).compress(Bitmap.CompressFormat.JPEG, 88, out);
+      } catch (Exception e) { say("Fotoğraf açılamadı"); return; }
+      decorate();
+      profile();
+      return;
+    }
     try {
       Uri uri = code == 3 ? shotUri : data.getData();
       Bitmap bm;
@@ -568,7 +597,7 @@ public class MesajActivity extends Activity {
     if (!allowed(Manifest.permission.CAMERA, 3)) return;
     close();
     ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
-    int W = root.getWidth(), H = root.getHeight();
+    int W = root.getWidth(), H = tall;
     overlay = new FrameLayout(this);
     overlay.setBackgroundColor(Color.BLACK);
     overlay.setClickable(true);
@@ -585,6 +614,12 @@ public class MesajActivity extends Activity {
           cam = Camera.open(camId);
           Camera.Parameters pr = cam.getParameters();
           if (pr.getSupportedFocusModes().contains("continuous-picture")) pr.setFocusMode("continuous-picture");
+          pr.setRotation(info.orientation);
+          Camera.Size a = null, b = null;
+          for (Camera.Size z : pr.getSupportedPreviewSizes()) if (z.width * 3 == z.height * 4 && z.width <= 1600 && (a == null || z.width > a.width)) a = z;
+          for (Camera.Size z : pr.getSupportedPictureSizes()) if (z.width * 3 == z.height * 4 && z.width <= 4200 && (b == null || z.width > b.width)) b = z;
+          if (a != null) pr.setPreviewSize(a.width, a.height);
+          if (b != null) pr.setPictureSize(b.width, b.height);
           cam.setParameters(pr);
           cam.setDisplayOrientation(camId == 1 ? (360 - info.orientation) % 360 : info.orientation);
           cam.setPreviewTexture(st);
@@ -596,32 +631,39 @@ public class MesajActivity extends Activity {
       public void onSurfaceTextureUpdated(SurfaceTexture st) { }
     });
     at(overlay, image(R.drawable.m_camx), 0, 0, px(80), px(80));
-    at(overlay, image(R.drawable.m_cam), 0, H - px(160), W, px(160));
+    View shade = new View(this);
+    shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xB0000000, 0xF0000000}));
+    at(overlay, shade, 0, H - px(250), W, px(250));
+    String[] icons2 = {"▦", "⟳"};
+    for (int i = 0; i < 2; i++) {
+      TextView t = label(icons2[i], 22, Color.WHITE, semi);
+      t.setGravity(Gravity.CENTER);
+      t.setBackground(pill(0x33FFFFFF, 99, 0x55FFFFFF));
+      at(overlay, t, i == 0 ? px(36) : W - px(84), H - px(138), px(48), px(48));
+    }
     String[] names = {"Normal", "Pembe", "Yumuşak", "Canlı", "Sıcak", "Soğuk", "Siyah beyaz"};
     LinearLayout row = new LinearLayout(this);
     row.setPadding(px(14), 0, px(14), 0);
     TextView[] chips = new TextView[names.length];
     for (int i = 0; i < names.length; i++) {
       int n = i;
-      chips[i] = label(names[i], 13, i == filter ? 0xFFD0307F : Color.WHITE, semi);
-      chips[i].setPadding(px(15), px(8), px(15), px(8));
-      chips[i].setBackground(pill(i == filter ? Color.WHITE : 0x2EFFFFFF, 99, 0));
+      chips[i] = label(names[i], 11, Color.WHITE, semi);
+      chips[i].setGravity(Gravity.CENTER);
+      swatch(chips[i], i, i == filter);
       chips[i].setOnClickListener(z -> {
         filter = n;
         look.setColorFilter(new ColorMatrixColorFilter(matrix()));
         view.setLayerPaint(look);
         for (int j = 0; j < chips.length; j++) {
-          chips[j].setTextColor(j == n ? 0xFFD0307F : Color.WHITE);
-          chips[j].setBackground(pill(j == n ? Color.WHITE : 0x2EFFFFFF, 99, 0));
+          swatch(chips[j], j, j == n);
         }
       });
-      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
-      l.rightMargin = px(8);
+      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(px(62), -2);
       row.addView(chips[i], l);
     }
     HorizontalScrollView hs = new HorizontalScrollView(this);
     hs.addView(row);
-    at(overlay, hs, 0, H - px(208), W, px(40));
+    at(overlay, hs, 0, H - px(222), W, px(68));
     hit(px(16), px(14), px(48), px(48), () -> { });
     hit(px(36), H - px(138), px(48), px(48), this::pick);
     hit(W - px(84), H - px(138), px(48), px(48), () -> { camId = 1 - camId; camera(); });
@@ -634,8 +676,10 @@ public class MesajActivity extends Activity {
           o.inSampleSize = 2;
           Bitmap raw = BitmapFactory.decodeByteArray(data, 0, data.length, o);
           Matrix turn = new Matrix();
-          turn.postRotate(info.orientation);
-          if (camId == 1) turn.postScale(-1, 1);
+          int exif = 1;
+          try { exif = new ExifInterface(new ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1); }
+          catch (IOException e) { }
+          turn.postRotate(exif == 6 ? 90 : exif == 3 ? 180 : exif == 8 ? 270 : 0);
           Bitmap up = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), turn, true);
           Bitmap done = Bitmap.createBitmap(up.getWidth(), up.getHeight(), Bitmap.Config.ARGB_8888);
           new Canvas(done).drawBitmap(up, 0, 0, look);
@@ -644,6 +688,9 @@ public class MesajActivity extends Activity {
         });
       } catch (RuntimeException e) { }
     });
+    GradientDrawable ring = pill(Color.WHITE, 99, 0);
+    ring.setStroke(px(6), 0xFFFF6FAE);
+    shutter.setBackground(ring);
     at(overlay, shutter, W / 2 - px(46), H - px(160), px(92), px(92));
     TextView[] modes = {label("Fotoğraf", 13, Color.WHITE, semi), label("Video", 13, Color.WHITE, semi)};
     for (int i = 0; i < 2; i++) {
@@ -696,7 +743,7 @@ public class MesajActivity extends Activity {
       while (q != null && q.moveToNext()) all.add(ContentUris.withAppendedId(base, q.getLong(0)));
     }
     LinkedHashSet<Uri> chosen = new LinkedHashSet<>();
-    int W = root.getWidth(), off = root.getHeight() - px(800);
+    int W = root.getWidth(), off = tall - px(800);
     overlay = new FrameLayout(this);
     overlay.setBackgroundColor(0x61000000);
     overlay.setClickable(true);
@@ -791,8 +838,9 @@ public class MesajActivity extends Activity {
     Runnable none = () -> say("Bu ekran henüz yok");
     Runnable[] act = {this::pick,
         () -> new AlertDialog.Builder(this).setTitle("Tel Bilgi").setMessage(Build.MANUFACTURER + " " + Build.MODEL
-            + "\nAndroid " + Build.VERSION.RELEASE + "\nPil %" + ((BatteryManager) getSystemService(BATTERY_SERVICE))
-            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).show(),
+            + "\nAndroid " + Build.VERSION.RELEASE + " (benim telefonum)" + "\nPil %" + ((BatteryManager) getSystemService(BATTERY_SERVICE))
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            + "\n\nKARŞIDAKİ TELEFON\nBilgi alınamadı (henüz eşleşme yok)").show(),
         () -> { try { startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS)); } catch (Exception e) { say("Saat uygulaması yok"); } },
         () -> ask("Mesajlarda ara", q -> {
           int child = 0;
@@ -809,7 +857,8 @@ public class MesajActivity extends Activity {
             child++;
           }
           say("Bulunamadı");
-        }), none, none, none, none, none};
+        }), this::profile, this::sent, this::frames, this::themes, this::emojis};
+    act[1] = this::phone;
     for (int i = 0; i < 9; i++) hit(px(155), px(64 + i * 42), px(226), px(40), act[i]);
   }
 
@@ -827,7 +876,7 @@ public class MesajActivity extends Activity {
     overlay.addView(image(R.drawable.m_call), -1, -1);
     if (video) {
       TextureView v = new TextureView(this);
-      int H = root.getHeight();
+      int H = tall;
       at(overlay, v, (root.getWidth() - H * 3 / 4) / 2, 0, H * 3 / 4, H);
       v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
         public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
@@ -930,6 +979,191 @@ public class MesajActivity extends Activity {
     return Bitmap.createBitmap(all, (cx[n] - 28) * 3, 45 * 3, 56 * 3, 54 * 3);
   }
 
+  int tema, tall;
+  static final String[] TEMA = {"", "_lavanta", "_nane", "_orman", "_okyanus", "_gece"};
+  static final int[] MINE = {0xFFF06BA5, 0xFF8B6CF0, 0xFF35B88C, 0xFF177A62, 0xFF1F7ADB, 0xFF7A5CF0};
+  static final int[] CHIP = {0xFFEE5C9C, 0xFFF06CC0, 0xFFFF7FA8, 0xFF177A62, 0xFF1F7ADB, 0xFF7A5CF0};
+
+  int res(String name) { return getResources().getIdentifier(name + TEMA[tema], "drawable", getPackageName()); }
+
+  void themes() {
+    new AlertDialog.Builder(this).setTitle("Tema").setSingleChoiceItems(
+        new String[]{"Pembe", "Lavanta", "Nane", "Orman", "Okyanus", "Gece"}, tema, (d, i) -> {
+          getSharedPreferences("mesaj", 0).edit().putInt("tema", i).apply();
+          d.dismiss(); recreate();
+        }).show();
+  }
+
+  void swatch(TextView t, int i, boolean on) {
+    int[] colors = {0xFFBBBBBB, 0xFFFF8CC0, 0xFFF3D9C8, 0xFFFF5A36, 0xFFE8A34A, 0xFF5AA9E6, 0xFF555555};
+    GradientDrawable g = pill(colors[i], 99, on ? Color.WHITE : 0x33FFFFFF);
+    g.setStroke(px(on ? 3 : 1), on ? Color.WHITE : 0x55FFFFFF);
+    g.setSize(px(40), px(40));
+    g.setBounds(0, 0, px(40), px(40));
+    t.setCompoundDrawables(null, g, null, null);
+    t.setAlpha(on ? 1f : .75f);
+  }
+
+  float x0(View v) { return root.getWidth() * .65f; }
+  float y0(View v) { return tall * .55f; }
+
+  void burst(float x, float y) {
+    for (int i = 0; i < 16; i++) {
+      TextView h = label("♥", 14 + i % 4 * 5, MINE[tema], semi);
+      at(root, h, (int) x, (int) y, -2, -2);
+      double a = i * Math.PI / 8;
+      h.animate().translationX((float) Math.cos(a) * px(60 + i % 3 * 35)).translationY((float) Math.sin(a) * px(70 + i % 5 * 20))
+          .alpha(0).setDuration(800).withEndAction(() -> root.removeView(h)).start();
+    }
+  }
+
+  class Hearts extends View {
+    final Paint p = new Paint(1);
+    Hearts(Context c) { super(c); }
+    @Override protected void onDraw(Canvas c) {
+      long t = android.os.SystemClock.uptimeMillis();
+      for (int i = 0; i < 9; i++) {
+        float phase = (t / (11000f + i * 900) + i * .13f) % 1;
+        p.setColor(MINE[tema]); p.setAlpha((int) (110 * (1 - phase))); p.setTextSize((12 + i % 3 * 6) * u);
+        c.drawText("♥", getWidth() * ((i * .37f + .05f) % 1) + (float) Math.sin(t / 900.0 + i) * 14 * u, getHeight() * (1 - phase), p);
+      }
+      postInvalidateDelayed(32);
+    }
+  }
+
+  ImageView pfp, ring;
+
+  Bitmap round() {
+    Bitmap src = BitmapFactory.decodeFile(new File(getFilesDir(), "avatar.jpg").getPath());
+    if (src == null) return null;
+    int n = Math.min(src.getWidth(), src.getHeight());
+    Bitmap out = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(out);
+    Paint p = new Paint(3);
+    c.drawCircle(120, 120, 120, p);
+    p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+    int x = (src.getWidth() - n) / 2, y = (src.getHeight() - n) / 2;
+    c.drawBitmap(src, new Rect(x, y, x + n, y + n), new Rect(0, 0, 240, 240), p);
+    return out;
+  }
+
+  void decorate() {
+    pfp.setImageBitmap(round());
+    int f = getSharedPreferences("mesaj", 0).getInt("frame", 0);
+    if (f == 0) ring.setImageDrawable(null);
+    else ring.setImageResource(getResources().getIdentifier("m_f" + f, "drawable", getPackageName()));
+  }
+
+  int sheet(int res) {
+    screen(Color.BLACK);
+    int off = tall - px(800);
+    at(overlay, image(res), 0, off, root.getWidth(), px(800));
+    return off;
+  }
+
+  void keep(int x, int y, int w, int h, Runnable r) { at(overlay, tap(r), x, y, w, h); }
+
+  void profile() {
+    int off = sheet(R.drawable.m_prof);
+    Bitmap me = round();
+    if (me != null) {
+      ImageView v = new ImageView(this);
+      v.setImageBitmap(me);
+      at(overlay, v, px(134), off + px(380), px(122), px(122));
+    }
+    keep(px(130), off + px(376), px(130), px(130),
+        () -> startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4));
+    EditText name = new EditText(this);
+    name.setText(getSharedPreferences("mesaj", 0).getString("name", ""));
+    name.setHint("Adın");
+    name.setSingleLine(true);
+    final View page2 = overlay;
+    name.setOnFocusChangeListener((v, focused) -> page2.setTranslationY(focused ? -px(260) : 0));
+    name.setGravity(Gravity.CENTER);
+    name.setTextSize(0, 16 * u);
+    name.setTextColor(0xFF7A1D4A);
+    name.setBackground(pill(0xFFFFC6DE, 18, 0xFFF6A6C8));
+    at(overlay, name, px(19), off + px(596), px(354), px(55));
+    keep(px(19), off + px(665), px(354), px(55), () -> {
+      getSharedPreferences("mesaj", 0).edit().putString("name", name.getText().toString().trim()).apply();
+      close();
+      say("Kaydedildi");
+    });
+    keep(px(130), off + px(740), px(130), px(40), this::close);
+  }
+
+  void sent() {
+    int off = sheet(R.drawable.m_files);
+    LinearLayout row = new LinearLayout(this);
+    for (int i = list.length() - 1; i >= 0; i--) {
+      JSONObject m = list.optJSONObject(i);
+      if (!m.has("img")) continue;
+      ImageView v = new ImageView(this);
+      v.setImageBitmap(BitmapFactory.decodeFile(m.optString("img")));
+      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      v.setOnClickListener(z -> {
+        if (m.has("vid")) watch(m.optString("vid"));
+        else {
+          screen(Color.BLACK);
+          ImageView big = new ImageView(this);
+          big.setImageBitmap(BitmapFactory.decodeFile(m.optString("img")));
+          overlay.addView(big, -1, -1);
+        }
+      });
+      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(px(96), px(96));
+      l.rightMargin = px(8);
+      row.addView(v, l);
+    }
+    if (row.getChildCount() > 0) {
+      HorizontalScrollView h = new HorizontalScrollView(this);
+      h.setBackgroundColor(0xFFFFD6E8);
+      h.setPadding(px(8), px(7), px(8), px(7));
+      h.addView(row);
+      at(overlay, h, px(17), off + px(598), px(357), px(110));
+    }
+    keep(px(19), off + px(720), px(354), px(56), this::close);
+  }
+
+  void frames() {
+    int off = sheet(R.drawable.m_frame);
+    for (int k = 0; k < 9; k++) {
+      int n = k;
+      int[] x = {26, 141, 255}, y = {462, 571, 679};
+      keep(px(x[k % 3]), off + px(y[k / 3]), px(109), px(102), () -> {
+        getSharedPreferences("mesaj", 0).edit().putInt("frame", n).apply();
+        decorate();
+        close();
+        say("Çerçeve seçildi");
+      });
+    }
+  }
+
+  void emojis() {
+    int off = sheet(R.drawable.m_emoji);
+    String[] e = {"💗", "❤️", "🧡", "💛", "💚", "💙", "💜", "🩷", "🤍", "🖤", "💖", "💕", "💞", "💓", "💘", "💝", "💔", "🫶",
+        "😍", "🥰", "😘", "💋"};
+    int[] x = {53, 111, 168, 226, 283, 338}, y = {606, 662, 719, 776};
+    for (int k = 0; k < e.length; k++) {
+      String em = e[k];
+      keep(px(x[k % 6] - 26), off + px(y[k / 6] - 26), px(52), px(52), () -> {
+        getSharedPreferences("mesaj", 0).edit().putString("dbl", em).apply();
+        close();
+        say("Çift dokunma tepkisi: " + em);
+      });
+    }
+  }
+
+  void phone() {
+    int off = sheet(R.drawable.m_tel);
+    keep(px(165), off + px(647), px(60), px(60), this::close);
+    int battery = ((BatteryManager) getSystemService(BATTERY_SERVICE)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+    TextView mine = label("Benim telefonum: " + Build.MANUFACTURER + " " + Build.MODEL + "\nAndroid "
+        + Build.VERSION.RELEASE + " · Pil %" + battery, 13, 0xFF7A1D4A, semi);
+    mine.setGravity(Gravity.CENTER);
+    mine.setBackground(pill(0xFFFFE4F0, 16, 0xFFF6A6C8));
+    at(overlay, mine, px(24), off + px(724), px(344), px(62));
+  }
+
   class Bubble extends View {
     final TextPaint tp = new TextPaint(1);
     final Paint p = new Paint(1);
@@ -961,7 +1195,8 @@ public class MesajActivity extends Activity {
       if (msg.has("voice")) { setMeasuredDimension(px(259), px(68) + extra()); return; }
       if (sticker != null) { setMeasuredDimension(px(136), px(136) + extra()); return; }
       if (photo != null) {
-        int w = px(240), h = Math.min(px(300), w * photo.getHeight() / photo.getWidth());
+        int w = px(240), h = w * photo.getHeight() / photo.getWidth();
+        if (h > px(360)) { h = px(360); w = h * photo.getWidth() / photo.getHeight(); }
         setMeasuredDimension(w + px(8), h + px(26) + extra());
         return;
       }
@@ -994,7 +1229,7 @@ public class MesajActivity extends Activity {
       c.save(); c.translate(0, 2 * u);
       for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shape, p); }
       c.restore();
-      p.setStyle(Paint.Style.FILL); p.setColor(0xFFF06BA5); c.drawPath(shape, p);
+      p.setStyle(Paint.Style.FILL); p.setColor(MINE[tema]); c.drawPath(shape, p);
       c.save(); c.clipPath(shape); c.translate(0, u);
       p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0xB3FFFFFF); c.drawPath(shape, p);
       c.restore();
@@ -1042,7 +1277,7 @@ public class MesajActivity extends Activity {
           clip.addRoundRect(box, 10 * u, 10 * u, Path.Direction.CW);
           c.save(); c.clipPath(clip);
           p.setColor(0x33FFFFFF); c.drawRect(box, p);
-          p.setColor(0xFFEE5C9C); c.drawRect(box.left, box.top, box.left + 3 * u, box.bottom, p);
+          p.setColor(CHIP[tema]); c.drawRect(box.left, box.top, box.left + 3 * u, box.bottom, p);
           c.restore();
           p.setColor(Color.WHITE); p.setTypeface(font(700)); p.setTextSize(12 * u);
           c.drawText("Sen", 27 * u, y + 16 * u, p);
