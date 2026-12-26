@@ -1,73 +1,242 @@
 package com.fisilti.app2;
 
+import android.Manifest;
 import android.app.*;
-import android.content.Intent;
-import android.os.Build;
-import android.os.IBinder;
-import java.io.*;
-import java.net.*;
-import org.json.JSONObject;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.location.*;
+import android.media.*;
+import android.net.Uri;
+import android.os.*;
+import org.json.*;
 
-/** Uygulama arka plandayken sunucuya "yeni mesaj var mı" diye sorar; Firebase gerekmez. */
-public class Bildirim extends Service {
+/**
+ * Uygulama kapalıyken de bağlantıyı açık tutan servis: mesaj bildirimi, gelen aramayı tam ekran
+ * çaldırma, sevgiliden alarm, pil ve konum paylaşımı. Firebase gerekmez.
+ */
+public class Bildirim extends Service implements Senkron.Dinle {
   static volatile boolean visible;
-  private volatile boolean dead;
-  private Thread thread;
+  private Senkron sync;
+  private final Handler h = new Handler(Looper.getMainLooper());
+  private LocationManager lm;
+  private LocationListener ll;
+  private Location fix;
+  private int count;
+  private static MediaPlayer ring;
+  private static Vibrator vib;
+  private static String ringing;
+  private static final Runnable ringStop = () -> quiet();
+  private static final Handler main = new Handler(Looper.getMainLooper());
+
+  static void baslat(Context c) {
+    try {
+      Intent i = new Intent(c, Bildirim.class);
+      if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
+    } catch (Exception e) { }
+  }
 
   @Override public IBinder onBind(Intent i) { return null; }
 
-  @Override public int onStartCommand(Intent i, int flags, int startId) {
-    NotificationManager nm = getSystemService(NotificationManager.class);
+  private String channel(String id, String name, int importance, boolean silent) {
     if (Build.VERSION.SDK_INT >= 26) {
-      nm.createNotificationChannel(new NotificationChannel("acik", "Bağlantı", NotificationManager.IMPORTANCE_MIN));
-      nm.createNotificationChannel(new NotificationChannel("mesaj", "Mesajlar", NotificationManager.IMPORTANCE_HIGH));
+      NotificationChannel ch = new NotificationChannel(id, name, importance);
+      if (silent) ch.setSound(null, null);
+      getSystemService(NotificationManager.class).createNotificationChannel(ch);
     }
-    startForeground(1, build("acik", "Mesajlar bekleniyor 💗"));
-    if (thread == null) {
-      thread = new Thread(this::watch);
-      thread.start();
+    return id;
+  }
+
+  @SuppressWarnings("deprecation")
+  private Notification.Builder builder(String channel) {
+    return Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, channel) : new Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH);
+  }
+
+  private PendingIntent open(int code, boolean call) {
+    Intent i = new Intent(this, MesajActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    if (call) i.putExtra("ara", true);
+    return PendingIntent.getActivity(this, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  private String who() {
+    JSONObject p = sync.peerProfile();
+    String n = p == null ? "" : p.optString("name");
+    return n.isEmpty() ? "Sevgilim 🤍" : n;
+  }
+
+  private boolean location() {
+    return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+  }
+
+  @Override public int onStartCommand(Intent i, int flags, int startId) {
+    Notification n = builder(channel("acik", "Bağlantı", NotificationManager.IMPORTANCE_MIN, true))
+        .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Fisilti2 açık 💗").setContentText("Mesaj, arama ve alarmlar için")
+        .setContentIntent(open(0, false)).build();
+    // Android 14: konum türü yalnızca uygulama açıkken başlatılabilir; olmazsa konumsuz devam
+    boolean loc = location(), ok = false;
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+      try {
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, 0x200 | (loc ? 0x8 : 0));
+        else if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, 0x1 | (loc ? 0x8 : 0));
+        else startForeground(1, n);
+        ok = true;
+      } catch (Exception e) { loc = false; }
     }
+    if (!ok) { stopSelf(); return START_NOT_STICKY; }
+    if (sync == null) {
+      sync = Senkron.get(this);
+      sync.dinleyen.add(this);
+      h.post(tick);
+      // servis başlamadan gelmiş alarm varsa kaçmasın
+      java.util.List<String> paths = new java.util.ArrayList<>();
+      for (java.util.Iterator<String> it = sync.docs.keys(); it.hasNext(); ) paths.add(it.next());
+      for (String p : paths) {
+        JSONObject d = sync.docs.optJSONObject(p);
+        if (!p.startsWith("alarms/") || d == null) continue;
+        JSONObject ack = sync.docs.optJSONObject("alarmack/" + d.optString("rid"));
+        if (ack == null || ack.optLong("n") < d.optLong("n")) Alarm.belge(this, sync, d);
+      }
+    }
+    String room = getSharedPreferences("mesaj", 0).getString("oda", null);
+    if (room != null) sync.start(room);
+    if (loc) watchLocation();
     return START_STICKY;
   }
 
-  private Notification build(String channel, String text) {
-    Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, channel)
-        : new Notification.Builder(this).setPriority(channel.equals("mesaj") ? Notification.PRIORITY_HIGH : Notification.PRIORITY_MIN)
-            .setDefaults(channel.equals("mesaj") ? Notification.DEFAULT_ALL : 0);
-    return b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Sevgilim 🤍").setContentText(text).setAutoCancel(true)
-        .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MesajActivity.class)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE))
-        .build();
-  }
-
-  private void watch() {
-    while (!dead) {
+  private void watchLocation() {
+    if (ll != null) return;
+    lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+    ll = new LocationListener() {
+      @Override public void onLocationChanged(Location l) { take(l); }
+      @Override public void onStatusChanged(String p, int s, Bundle e) { }
+      @Override public void onProviderEnabled(String p) { }
+      @Override public void onProviderDisabled(String p) { }
+    };
+    for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
       try {
-        String room = getSharedPreferences("mesaj", 0).getString("oda", null), id = getSharedPreferences("mesaj", 0).getString("kimlik", null);
-        if (room != null && id != null) {
-          HttpURLConnection h = (HttpURLConnection) new URL(Senkron.SUNUCU.replace("wss:", "https:").replace("/oda?", "/yeni?") + room + "&id=" + id).openConnection();
-          h.setConnectTimeout(8000);
-          h.setReadTimeout(8000);
-          try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), "UTF-8"))) {
-            JSONObject o = new JSONObject(r.readLine());
-            long call = o.optLong("ara"), n = o.optLong("n");
-            if (call > getSharedPreferences("mesaj", 0).getLong("rang", 0)) {
-              getSharedPreferences("mesaj", 0).edit().putLong("rang", call).apply();
-              if (!visible) getSystemService(NotificationManager.class).notify(3, build("mesaj", "📞 Seni arıyor, hemen aç"));
-            }
-            if (n > getSharedPreferences("mesaj", 0).getLong("seen", 0)) {
-              getSharedPreferences("mesaj", 0).edit().putLong("seen", n).apply();
-              if (!visible) getSystemService(NotificationManager.class).notify(2, build("mesaj", o.optString("text")));
-            }
-          }
-        }
-      } catch (Exception e) { } // internet yoksa sonra tekrar dener
-      try { Thread.sleep(15000); } catch (InterruptedException e) { return; }
+        if (!lm.isProviderEnabled(p)) continue;
+        Location last = lm.getLastKnownLocation(p);
+        if (last != null) take(last);
+        lm.requestLocationUpdates(p, 10000, 5, ll, Looper.getMainLooper());
+      } catch (SecurityException | IllegalArgumentException e) { }
     }
   }
 
+  private void take(Location l) {
+    if (fix == null || l.getTime() > fix.getTime() - 20000 && (l.getAccuracy() <= fix.getAccuracy() * 2 || l.getTime() > fix.getTime() + 60000)) fix = l;
+  }
+
+  /** Pil, şarj durumu ve konum (WebView'deki "tel" alanıyla aynı). */
+  private JSONObject info() {
+    JSONObject o = new JSONObject();
+    try {
+      Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+      if (i != null) {
+        int lv = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), sc = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        if (lv >= 0 && sc > 0) o.put("b", Math.round(lv * 100f / sc))
+            .put("c", st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL ? 1 : 0);
+      }
+      if (fix != null) o.put("lat", fix.getLatitude()).put("lon", fix.getLongitude()).put("acc", Math.round(fix.getAccuracy()))
+          .put("la", Math.max(0, System.currentTimeMillis() - fix.getTime()));
+      o.put("m", Build.MANUFACTURER + " " + Build.MODEL).put("os", "Android " + Build.VERSION.RELEASE).put("ts", System.currentTimeMillis());
+    } catch (JSONException e) { }
+    return o;
+  }
+
+  private final Runnable tick = new Runnable() {
+    public void run() {
+      sync.say("tel", info());
+      sync.say("on", visible);
+      // WebView'li (eski) uygulama alarmı sunucu kuyruğundan yollar
+      if (count++ % 6 == 0) Sunucu.alarmCek(Bildirim.this);
+      h.postDelayed(this, 6000);
+    }
+  };
+
+  @Override public void durum() {
+    JSONObject tel = sync.pp.optJSONObject("tel");
+    if (tel != null) getSharedPreferences("mesaj", 0).edit().putString("karsi", tel.toString()).apply();
+  }
+
+  @Override public void yeni(String path, JSONObject d) {
+    if (d == null || visible || d.has("call")) return;
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    long ts = d.optLong("ts");
+    if (ts <= sp.getLong("bildirildi", 0) || System.currentTimeMillis() - ts > 86400000L) return;
+    sp.edit().putLong("bildirildi", ts).apply();
+    String t = d.optString("text");
+    if (d.has("gift")) t = "🎁 Hediye kutusu";
+    else if (t.isEmpty()) t = d.has("img") ? "📷 Fotoğraf" : d.has("sticker") ? "Çıkartma" : d.has("file") ? "📎 Dosya" : "Yeni mesaj";
+    getSystemService(NotificationManager.class).notify(2, builder(channel("mesaj2", "Mesajlar", NotificationManager.IMPORTANCE_HIGH, false))
+        .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(who()).setContentText(t).setAutoCancel(true).setContentIntent(open(2, false)).build());
+  }
+
+  @Override public void sinyal(String path, JSONObject d) {
+    String kind = d.optString("kind"), id = d.optString("call");
+    if (d.optString("from").equals(sync.id) || System.currentTimeMillis() - d.optLong("ts") > 45000) return;
+    if (kind.equals("invite")) {
+      if (visible || Arama.busy || id.equals(ringing) || Arama.ended(id)) return;
+      JSONObject x = d.optJSONObject("data");
+      ringCall(id, x != null && x.optBoolean("video"));
+    } else if ((kind.equals("cancel") || kind.equals("end")) && id.equals(ringing)) {
+      stopRing(this);
+      getSystemService(NotificationManager.class).notify(5, builder(channel("mesaj2", "Mesajlar", NotificationManager.IMPORTANCE_HIGH, false))
+          .setSmallIcon(android.R.drawable.sym_call_missed).setContentTitle(who()).setContentText("Cevapsız arama").setAutoCancel(true)
+          .setContentIntent(open(5, false)).build());
+    }
+  }
+
+  private void ringCall(String id, boolean video) {
+    quiet();
+    ringing = id;
+    getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fisilti:arama").acquire(45000);
+    PendingIntent ac = open(4, true);
+    Notification.Builder b = builder(channel("ara", "Gelen aramalar", NotificationManager.IMPORTANCE_HIGH, true))
+        .setSmallIcon(android.R.drawable.sym_call_incoming).setContentTitle(who())
+        .setContentText(video ? "📹 Görüntülü arıyor, açmak için dokun" : "📞 Seni arıyor, açmak için dokun")
+        .setCategory(Notification.CATEGORY_CALL).setContentIntent(ac).setFullScreenIntent(ac, true).setOngoing(true);
+    getSystemService(NotificationManager.class).notify(4, b.build());
+    AudioAttributes aa = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build();
+    AudioManager am = getSystemService(AudioManager.class);
+    if (am.getRingerMode() == AudioManager.RINGER_MODE_NORMAL) {
+      try {
+        ring = new MediaPlayer();
+        ring.setAudioAttributes(aa);
+        ring.setDataSource(this, Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ring));
+        ring.setLooping(true);
+        ring.prepare();
+        ring.start();
+      } catch (Exception e) { if (ring != null) ring.release(); ring = null; }
+    }
+    if (am.getRingerMode() != AudioManager.RINGER_MODE_SILENT) {
+      vib = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+      vib.vibrate(new long[]{0, 900, 600}, 0);
+    }
+    main.postDelayed(ringStop, 45000);
+  }
+
+  private static void quiet() {
+    main.removeCallbacks(ringStop);
+    if (ring != null) { ring.release(); ring = null; }
+    if (vib != null) { vib.cancel(); vib = null; }
+  }
+
+  static void stopRing(Context c) {
+    quiet();
+    ringing = null;
+    c.getSystemService(NotificationManager.class).cancel(4);
+  }
+
+  @Override public void ozel(String path, JSONObject d) {
+    if (d != null && path.startsWith("alarms/")) Alarm.belge(this, sync, d);
+  }
+
   @Override public void onDestroy() {
-    dead = true;
-    if (thread != null) thread.interrupt();
+    h.removeCallbacks(tick);
+    if (sync != null) sync.dinleyen.remove(this);
+    try { if (lm != null && ll != null) lm.removeUpdates(ll); } catch (Exception e) { }
+    ll = null;
+    super.onDestroy();
   }
 }

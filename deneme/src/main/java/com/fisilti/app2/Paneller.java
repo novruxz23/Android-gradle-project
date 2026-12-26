@@ -1,0 +1,625 @@
+package com.fisilti.app2;
+
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Address;
+import android.location.Geocoder;
+import android.net.Uri;
+import android.text.TextUtils;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import org.json.*;
+
+/**
+ * Menüler ve alt sayfalar. Ekran görüntüsü yerine gerçek görünümler: arkadaki sohbet menünün içine
+ * karışmaz, yazılar canlıdır ve her şey ilk kareden itibaren animasyonla gelir.
+ */
+final class Paneller {
+  private final MesajActivity a;
+  private final Ui ui;
+
+  Paneller(MesajActivity a) { this.a = a; ui = a.ui; }
+
+  private int px(float v) { return ui.px(v); }
+
+  private int soft(float t) { return Ui.mix(ui.surf, Color.WHITE, t); }
+
+  private GradientDrawable card(float radius) {
+    GradientDrawable g = ui.grad(radius, soft(.45f), Ui.mix(ui.surf, ui.accent, .06f));
+    g.setStroke(px(2), Ui.mix(ui.surf, ui.accent, .35f));
+    return g;
+  }
+
+  private View tile(String icon, int color, int fill) {
+    ImageView v = ui.iconView(icon, color, 19);
+    v.setBackground(ui.pill(fill, 12, 0));
+    v.setElevation(px(2));
+    return v;
+  }
+
+  private void keyboardAway() {
+    ((InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(a.input.getWindowToken(), 0);
+  }
+
+  /* ---- üç nokta menüsü ---- */
+  void more() {
+    a.screen(0);
+    keyboardAway();
+    LinearLayout box = new LinearLayout(a);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(card(26));
+    box.setPadding(px(6), px(8), px(6), px(8));
+    box.setElevation(px(14));
+    box.setClickable(true);
+    String[] icons = {Ui.I_GALLERY, Ui.I_PHONE, Ui.I_ALARM, Ui.I_SEARCH, Ui.I_USER, Ui.I_FOLDER, Ui.I_FRAME, Ui.I_BRUSH, Ui.I_HEART};
+    String[] names = {"Galeri", "Tel Bilgi", "Alarm", "Mesajlarda ara", "Profilim", "Gönderilen dosyalar", "Çerçeveler", "Tema", "Tepki emojileri"};
+    Runnable[] act = {a::gallery, this::phone, a::alarm, a::find, this::profile, this::files, this::frames, a::themes, this::emojis};
+    for (int i = 0; i < names.length; i++) {
+      Runnable r = act[i];
+      LinearLayout row = new LinearLayout(a);
+      row.setGravity(Gravity.CENTER_VERTICAL);
+      row.setPadding(px(8), 0, px(12), 0);
+      row.addView(tile(icons[i], ui.accent, soft(.8f)), px(34), px(34));
+      TextView t = ui.label(names[i], 15, ui.fg, ui.semi);
+      row.addView(t, Ui.lp(0, -2, px(12), 0, 0, 0));
+      ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+      row.addView(ui.label("›", 18, ui.accent, ui.bold));
+      Ui.press(row);
+      row.setOnClickListener(v -> { a.close(); r.run(); });
+      box.addView(row, -1, px(43));
+      ui.enter(row, 0, 16, .97f, 400, 60 + i * 40);
+    }
+    a.overlay.addView(box, Ui.at(a.root.getWidth() - px(244), px(58), px(236), -2));
+    box.setPivotX(px(236));
+    box.setPivotY(0);
+    ui.enter(box, 0, -10, .7f, 380, 0);
+  }
+
+  /* ---- mesaja uzun basınca ---- */
+  void message(View bubble, int index, JSONObject m) {
+    a.close();
+    keyboardAway();
+    int[] at = new int[2], base = new int[2];
+    bubble.getLocationInWindow(at);
+    a.root.getLocationInWindow(base);
+    int h = bubble.getHeight();
+    boolean own = !m.optBoolean("gelen");
+    String text = m.optString("text");
+    boolean plain = !text.isEmpty() && !m.has("img") && !m.has("voice") && !m.has("stk") && !m.has("file") && !m.has("call") && !m.has("gift");
+    int rows = 1 + (plain ? 1 : 0) + (plain && own ? 1 : 0) + (own ? 1 : 0);
+    int menuHeight = px(38 + rows * 46 + (own ? 6 : 0));
+    int height = a.root.getHeight() > 0 ? a.root.getHeight() : a.tall;
+    int top = Math.max(px(78), Math.min(at[1] - base[1], height - h - menuHeight - px(24)));
+
+    Bitmap shot = Bitmap.createBitmap(bubble.getWidth(), h, Bitmap.Config.ARGB_8888);
+    bubble.draw(new Canvas(shot));
+    a.screen(0x61000000);
+    ImageView copy = new ImageView(a);
+    copy.setImageBitmap(shot);
+    a.overlay.addView(copy, Ui.at(at[0] - base[0], top, bubble.getWidth(), h));
+
+    LinearLayout rx = new LinearLayout(a);
+    rx.setGravity(Gravity.CENTER);
+    rx.setBackground(card(99));
+    rx.setElevation(px(10));
+    rx.setClickable(true);
+    String[] emojis = {"💗", "😍", "😮", "😢", "👍", "🔥", "🥰", "+"};
+    for (int k = 0; k < emojis.length; k++) {
+      String em = emojis[k];
+      boolean more = em.equals("+");
+      TextView t = ui.center(em, more ? 22 : 25, more ? ui.accent : Color.BLACK, more ? ui.black : android.graphics.Typeface.DEFAULT);
+      Ui.press(t);
+      t.setOnClickListener(v -> { a.close(); if (more) a.picker(index); else a.react(index, em); });
+      rx.addView(t, px(42), px(44));
+      ui.enter(t, 0, 16, .3f, 380, 40 + k * 30);
+    }
+    a.overlay.addView(rx, Ui.at(px(20), top - px(62), px(352), px(54)));
+    ui.enter(rx, 0, 12, .9f, 250, 0);
+
+    LinearLayout box = new LinearLayout(a);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(card(18));
+    box.setElevation(px(10));
+    box.setClickable(true);
+    box.setPadding(0, 0, 0, px(4));
+    String when = new SimpleDateFormat("EEE HH:mm", new Locale("tr")).format(new Date(m.optLong("ts")));
+    TextView head = ui.center(when, 12, Ui.alpha(ui.fg, .65f), ui.semi);
+    box.addView(head, -1, px(34));
+    String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : text;
+    row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.cancel(); a.reply = preview; a.quoteBar(own ? "Sen" : a.peerName(), preview); });
+    if (plain) row(box, "Kopyala", Ui.I_COPY, ui.fg, () -> {
+      a.close();
+      ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("mesaj", text));
+      a.say("Kopyalandı");
+    });
+    if (plain && own) row(box, "Düzenle", Ui.I_EDIT, ui.fg, () -> {
+      a.close(); a.cancel(); a.edit = index; a.input.setText(text); a.input.setSelection(a.input.length()); a.quoteBar("Düzenle", text);
+    });
+    if (own) {
+      View line = new View(a);
+      line.setBackgroundColor(Ui.alpha(ui.accent, .18f));
+      box.addView(line, -1, px(6));
+      TextView[] label = new TextView[1];
+      boolean[] sure = {false};
+      label[0] = row(box, "Geri al", Ui.I_UNDO, 0xFFE5383B, () -> {
+        if (!sure[0]) { sure[0] = true; label[0].setText("Emin misin? Tekrar dokun"); return; }
+        a.close(); a.cancel(); a.erase(index); a.render();
+      });
+    }
+    int x = own ? a.root.getWidth() - px(268) : px(18);
+    a.overlay.addView(box, Ui.at(x, top + h + px(8), px(250), -2));
+    box.setPivotX(own ? px(250) : 0);
+    box.setPivotY(0);
+    ui.enter(box, 0, 12, .97f, 250, 0);
+    a.blur(true);
+  }
+
+  private TextView row(LinearLayout box, String name, String icon, int color, Runnable r) {
+    LinearLayout row = new LinearLayout(a);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    row.setPadding(px(16), 0, px(16), 0);
+    TextView t = ui.label(name, 15, color, ui.semi);
+    row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+    row.addView(ui.iconView(icon, color, 19), px(22), px(22));
+    Ui.press(row);
+    row.setOnClickListener(v -> r.run());
+    box.addView(row, -1, px(46));
+    return t;
+  }
+
+  /* ---- artı menüsü ---- */
+  void plus() {
+    a.screen(0x8C4A1030);
+    keyboardAway();
+    a.blur(true);
+    String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}};
+    Runnable[] act = {() -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
+        a::location};
+    for (int i = 0; i < 2; i++) {
+      Runnable r = act[i];
+      LinearLayout pill = new LinearLayout(a);
+      pill.setGravity(Gravity.CENTER_VERTICAL);
+      pill.setBackground(card(99));
+      pill.setPadding(px(10), 0, px(14), 0);
+      pill.setElevation(px(8));
+      ImageView icon = ui.iconView(rows[i][0], Color.WHITE, 23);
+      icon.setBackground(ui.pill(i == 0 ? Ui.mix(ui.accent, Color.BLACK, .3f) : ui.accent, 99, 0));
+      pill.addView(icon, px(52), px(52));
+      LinearLayout tx = new LinearLayout(a);
+      tx.setOrientation(LinearLayout.VERTICAL);
+      tx.addView(ui.label(rows[i][1], 16, ui.fg, ui.bold));
+      tx.addView(ui.label(rows[i][2], 12, Ui.alpha(ui.fg, .65f), ui.medium), Ui.lp(-2, -2, 0, px(3), 0, 0));
+      pill.addView(tx, Ui.lp(-2, -2, px(12), 0, 0, 0));
+      Ui.press(pill);
+      pill.setOnClickListener(v -> { a.close(); r.run(); });
+      FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(236), px(74), Gravity.BOTTOM | Gravity.RIGHT);
+      l.setMargins(0, 0, px(14), px(170 - i * 86));
+      a.overlay.addView(pill, l);
+      ui.enter(pill, 40, 30, .6f, 380, (1 - i) * 70);
+    }
+  }
+
+  /* ---- alt sayfa iskeleti ---- */
+  LinearLayout sheet() {
+    a.screen(0x8C4A1030);
+    keyboardAway();
+    ScrollView sc = new ScrollView(a);
+    sc.setClickable(true);
+    sc.setVerticalScrollBarEnabled(false);
+    GradientDrawable bg = ui.grad(0, Ui.mix(ui.surf, ui.accent, .2f), soft(.2f));
+    float r = px(34);
+    bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+    sc.setBackground(bg);
+    sc.setClipToOutline(true);
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setGravity(Gravity.CENTER_HORIZONTAL);
+    col.setPadding(px(18), px(10), px(18), px(20));
+    View grab = new View(a);
+    grab.setBackground(ui.pill(Ui.alpha(ui.fg, .25f), 99, 0));
+    col.addView(grab, Ui.lp(px(56), px(6), 0, 0, 0, px(14)));
+    sc.addView(col);
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    l.topMargin = px(70);
+    a.overlay.addView(sc, l);
+    a.blur(true);
+    Ui.ready(sc, () -> {
+      sc.setTranslationY(sc.getHeight());
+      sc.animate().translationY(0).setDuration(480).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
+    });
+    return col;
+  }
+
+  private void title(LinearLayout col, String title, String sub) {
+    col.addView(ui.center(title, 23, ui.fg, ui.black), Ui.lp(-1, -2, 0, px(6), 0, 0));
+    if (sub != null) col.addView(ui.center(sub, 13.5f, Ui.alpha(ui.accent, .95f), ui.medium), Ui.lp(-1, -2, 0, px(10), 0, 0));
+  }
+
+  private TextView link(String s, Runnable r) {
+    TextView t = ui.center(s, 14.5f, ui.accent, ui.bold);
+    t.setPadding(0, px(14), 0, px(6));
+    t.setOnClickListener(v -> r.run());
+    return t;
+  }
+
+  /* ---- profil ---- */
+  void profile() {
+    LinearLayout col = sheet();
+    TextView heart = ui.center("💗", 30, Color.BLACK, ui.bold);
+    heart.setBackground(ui.pill(soft(.35f), 18, 0));
+    heart.setElevation(px(5));
+    col.addView(heart, px(60), px(60));
+    FrameLayout photo = new FrameLayout(a);
+    GradientDrawable ring = ui.pill(Ui.mix(ui.surf, ui.accent, .25f), 99, 0);
+    ring.setStroke(px(4), ui.accent);
+    photo.setBackground(ring);
+    Bitmap me = a.round();
+    if (me == null) photo.addView(ui.iconView(Ui.I_CAM, ui.accent, 36), -1, -1);
+    else {
+      ImageView v = new ImageView(a);
+      v.setImageBitmap(me);
+      v.setPadding(px(6), px(6), px(6), px(6));
+      photo.addView(v, -1, -1);
+    }
+    photo.setOnClickListener(v -> a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4));
+    Ui.press(photo);
+    col.addView(photo, Ui.lp(px(130), px(130), 0, px(14), 0, 0));
+    title(col, "Profilin", "Karşındaki seni bu ad ve fotoğrafla görür.");
+    EditText name = ui.field("Adın");
+    name.setGravity(Gravity.CENTER);
+    name.setText(a.getSharedPreferences("mesaj", 0).getString("name", ""));
+    name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+    col.addView(name, Ui.lp(-1, px(55), 0, px(18), 0, 0));
+    TextView save = ui.primary("Kaydet");
+    save.setOnClickListener(v -> {
+      a.getSharedPreferences("mesaj", 0).edit().putString("name", name.getText().toString().trim()).apply();
+      a.publishProfile();
+      keyboardAway();
+      a.close();
+      a.say("Kaydedildi");
+    });
+    col.addView(save, Ui.lp(-1, px(58), 0, px(14), 0, 0));
+    col.addView(link("Vazgeç", a::close), -1, -2);
+    ui.enter(photo, 0, 30, .6f, 450, 120);
+  }
+
+  /* ---- gönderilen dosyalar ---- */
+  void files() {
+    LinearLayout col = sheet();
+    title(col, "Gönderilen dosyalar", null);
+    GridLayout grid = new GridLayout(a);
+    grid.setColumnCount(3);
+    int cell = (a.root.getWidth() - px(36)) / 3 - px(8), n = 0;
+    for (int i = a.list.length() - 1; i >= 0 && n < 90; i--) {
+      JSONObject m = a.list.optJSONObject(i);
+      if (!m.has("img") && !m.has("file")) continue;
+      View v;
+      if (m.has("img")) {
+        ImageView img = new ImageView(a);
+        img.setImageBitmap(a.small(m.optString("img"), cell));
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        img.setBackground(ui.pill(soft(.3f), 16, 0));
+        img.setClipToOutline(true);
+        v = img;
+        v.setOnClickListener(z -> { if (m.has("vid")) a.watch(m.optString("vid")); else big(m.optString("img")); });
+      } else {
+        TextView t = ui.center("📄\n" + m.optString("name"), 12, ui.fg, ui.semi);
+        t.setMaxLines(4);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setBackground(ui.pill(soft(.3f), 16, 0));
+        t.setPadding(px(8), 0, px(8), 0);
+        v = t;
+        v.setOnClickListener(z -> a.download(m));
+      }
+      Ui.press(v);
+      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+      l.width = l.height = cell;
+      l.setMargins(px(4), px(4), px(4), px(4));
+      grid.addView(v, l);
+      ui.enter(v, 0, 20, .6f, 380, Math.min(n++, 14) * 35);
+    }
+    if (n == 0) col.addView(ui.center("Henüz gönderilen dosya yok 📁", 14, Ui.alpha(ui.fg, .7f), ui.semi), Ui.lp(-1, px(110), 0, 0, 0, 0));
+    else col.addView(grid, Ui.lp(-2, -2, 0, px(14), 0, 0));
+    col.addView(link("Kapat", a::close), -1, -2);
+  }
+
+  void big(String path) {
+    a.screen(Color.BLACK);
+    ImageView v = new ImageView(a);
+    v.setImageBitmap(a.small(path, a.root.getWidth()));
+    a.overlay.addView(v, -1, -1);
+    ui.enter(v, 0, 0, .8f, 300, 0);
+  }
+
+  /* ---- çerçeveler ---- */
+  void frames() {
+    LinearLayout col = sheet();
+    title(col, "Çerçeveler", "Profil fotoğrafının etrafına bir çerçeve seç.");
+    GridLayout grid = new GridLayout(a);
+    grid.setColumnCount(3);
+    int current = a.getSharedPreferences("mesaj", 0).getInt("frame", 0);
+    Bitmap me = a.round();
+    for (int k = 0; k < 9; k++) {
+      int n = k;
+      FrameLayout f = new FrameLayout(a);
+      GradientDrawable g = ui.pill(soft(.3f), 24, 0);
+      if (n == current) g.setStroke(px(3), ui.accent);
+      f.setBackground(g);
+      ImageView face = new ImageView(a);
+      if (me != null) face.setImageBitmap(me);
+      else face.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .3f), 99, 0));
+      FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(px(62), px(62), Gravity.CENTER);
+      f.addView(face, fl);
+      if (n > 0) {
+        ImageView ring = new ImageView(a);
+        ring.setImageResource(a.getResources().getIdentifier("m_f" + n, "drawable", a.getPackageName()));
+        f.addView(ring, new FrameLayout.LayoutParams(px(82), px(82), Gravity.CENTER));
+      }
+      Ui.press(f);
+      f.setOnClickListener(v -> {
+        a.getSharedPreferences("mesaj", 0).edit().putInt("frame", n).apply();
+        a.publishProfile();
+        a.header();
+        a.close();
+        a.say(n == 0 ? "Çerçeve kaldırıldı" : "Çerçeve seçildi");
+      });
+      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+      l.width = px(108); l.height = px(102);
+      l.setMargins(px(5), px(5), px(5), px(5));
+      grid.addView(f, l);
+      ui.enter(f, 0, 24, .5f, 420, k * 40);
+    }
+    col.addView(grid, Ui.lp(-2, -2, 0, px(14), 0, 0));
+    col.addView(link("Kapat", a::close), -1, -2);
+  }
+
+  /* ---- çift dokunma tepkisi ---- */
+  void emojis() {
+    LinearLayout col = sheet();
+    String current = a.getSharedPreferences("mesaj", 0).getString("dbl", "💗");
+    title(col, "Tepki emojileri", "Mesaja çift dokununca bu emoji eklenir.");
+    String[] e = {"💗", "❤️", "🧡", "💛", "💚", "💙", "💜", "🩷", "🤍", "🖤", "💖", "💕", "💞", "💓", "💘", "💝", "💔", "🫶",
+        "😍", "🥰", "😘", "💋", "😂", "🔥"};
+    GridLayout grid = new GridLayout(a);
+    grid.setColumnCount(6);
+    for (int k = 0; k < e.length; k++) {
+      String em = e[k];
+      TextView t = ui.center(em, 27, Color.BLACK, Typeface.DEFAULT);
+      t.setBackground(ui.pill(em.equals(current) ? ui.accent : soft(.3f), 99, 0));
+      Ui.press(t);
+      t.setOnClickListener(v -> {
+        a.getSharedPreferences("mesaj", 0).edit().putString("dbl", em).apply();
+        a.close();
+        a.say("Çift dokunma tepkisi: " + em);
+      });
+      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+      l.width = l.height = px(50);
+      l.setMargins(px(3), px(4), px(3), px(4));
+      grid.addView(t, l);
+      ui.enter(t, 0, 16, .3f, 420, k * 22);
+    }
+    col.addView(grid, Ui.lp(-2, -2, 0, px(14), 0, 0));
+    col.addView(link("Tüm emojiler +", () -> a.picker(-1)), -1, -2);
+    col.addView(link("Kapat", a::close), -1, -2);
+  }
+
+  /* ---- karşının telefonu: konum, pil ---- */
+  private TextView place, battery;
+  private Liquid liquid;
+  private TextView mapText;
+  private View phonePage;
+  private String geocoded = "";
+
+  void phone() {
+    a.screen(0);
+    keyboardAway();
+    a.overlay.setOnClickListener(null);
+    FrameLayout page = new FrameLayout(a);
+    phonePage = page;
+    page.setClickable(true);
+    page.setBackground(ui.grad(0, Ui.mix(ui.surf, ui.accent, .35f), Ui.mix(ui.surf, ui.accent, .55f)));
+    page.addView(new Hearts(a, ui, 14), -1, -1);
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setGravity(Gravity.CENTER_HORIZONTAL);
+    col.setPadding(px(18), px(30), px(18), px(20));
+
+    LinearLayout box = new LinearLayout(a);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setBackground(card(34));
+    box.setPadding(px(14), px(18), px(14), px(14));
+    box.setElevation(px(8));
+    TextView title = ui.center("📍 Konum:", 24, ui.fg, ui.black);
+    box.addView(title);
+    place = ui.center("—", 15, ui.fg, ui.bold);
+    place.setBackground(ui.pill(soft(.75f), 18, ui.line));
+    place.setPadding(px(12), px(10), px(12), px(10));
+    box.addView(place, Ui.lp(-1, -2, px(8), px(10), px(8), 0));
+    FrameLayout bar = new FrameLayout(a);
+    liquid = new Liquid();
+    bar.addView(liquid, -1, -1);
+    battery = ui.center("⚡ Şarj: —", 24, Color.WHITE, ui.black);
+    battery.setShadowLayer(8, 0, 3, Ui.alpha(ui.fg, .7f));
+    bar.addView(battery, -1, -1);
+    box.addView(bar, Ui.lp(-1, px(78), 0, px(16), 0, 0));
+    TextView status = ui.center("", 12.5f, ui.fg, ui.semi);
+    box.addView(status, Ui.lp(-1, -2, 0, px(6), 0, px(12)));
+
+    LinearLayout map = new LinearLayout(a);
+    map.setOrientation(LinearLayout.VERTICAL);
+    map.setBackground(ui.pill(soft(.35f), 26, ui.line));
+    map.setPadding(px(10), px(12), px(10), px(10));
+    LinearLayout head = new LinearLayout(a);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    head.addView(ui.label("📍 Konum", 16, ui.fg, ui.black), new LinearLayout.LayoutParams(0, -2, 1));
+    head.addView(ui.label("dokun, haritada aç", 11.5f, Ui.alpha(ui.fg, .65f), ui.semi));
+    map.addView(head, Ui.lp(-1, -2, px(6), 0, px(6), px(10)));
+    FrameLayout view = new FrameLayout(a);
+    view.addView(new Map(), -1, -1);
+    mapText = ui.center("", 13, 0xFF7A1D4A, ui.bold);
+    mapText.setPadding(px(10), 0, px(10), px(12));
+    FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    view.addView(mapText, ml);
+    map.addView(view, -1, px(176));
+    TextView google = ui.center("Google Haritalar ↗", 13, Color.WHITE, ui.bold);
+    google.setBackground(ui.pill(0xFF1A73E8, 99, 0));
+    map.addView(google, Ui.lp(-1, px(40), 0, px(8), 0, 0));
+    View.OnClickListener openMap = v -> {
+      JSONObject t = tel();
+      if (t == null || !t.has("lat")) { a.say("Henüz konum gelmedi"); return; }
+      String p = t.optDouble("lat") + "," + t.optDouble("lon");
+      try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + p + "?q=" + p))); }
+      catch (ActivityNotFoundException e) { a.say("Harita uygulaması yok"); }
+    };
+    map.setOnClickListener(openMap);
+    google.setOnClickListener(openMap);
+    Ui.press(map);
+    box.addView(map, -1, -2);
+    col.addView(box, -1, -2);
+
+    ImageView x = ui.iconView(Ui.I_X, Color.WHITE, 26);
+    GradientDrawable xg = ui.pill(ui.accent, 99, 0);
+    xg.setStroke(px(3), 0xD9FFFFFF);
+    x.setBackground(xg);
+    x.setOnClickListener(v -> a.close());
+    col.addView(x, Ui.lp(px(62), px(62), 0, px(16), 0, 0));
+    ScrollView sc = new ScrollView(a);
+    sc.addView(col);
+    page.addView(sc, -1, -1);
+    a.overlay.addView(page, -1, -1);
+
+    page.setAlpha(0);
+    Ui.ready(page, () -> {
+      page.setAlpha(1);
+      ViewAnimationUtils.createCircularReveal(page, page.getWidth() - px(30), px(30), 0,
+          (float) Math.hypot(page.getWidth(), page.getHeight())).setDuration(650).start();
+    });
+    View[] parts = {title, place, bar, map, x};
+    for (int i = 0; i < parts.length; i++) ui.enter(parts[i], 0, 40, .75f, 600, 250 + i * 130);
+    geocoded = "";
+    refreshPhone(status);
+  }
+
+  private JSONObject tel() {
+    JSONObject t = a.sync.pp.optJSONObject("tel");
+    if (t != null) return t;
+    try { return new JSONObject(a.getSharedPreferences("mesaj", 0).getString("karsi", "")); } catch (JSONException e) { return null; }
+  }
+
+  private void refreshPhone(TextView status) {
+    if (phonePage.getParent() == null) return;
+    JSONObject t = tel();
+    if (t == null) {
+      status.setText("Henüz bilgi gelmedi");
+      mapText.setText("Henüz konum gelmedi");
+    } else {
+      long age = System.currentTimeMillis() - t.optLong("ts", 0);
+      String seen = age < 30000 ? "Şimdi güncel 💚" : "Son görülme: " + new SimpleDateFormat("d MMMM HH:mm", new Locale("tr")).format(new Date(t.optLong("ts")));
+      status.setText(seen + (t.has("m") ? "\n" + t.optString("m") + " · " + t.optString("os") : ""));
+      if (t.has("b")) {
+        battery.setText((t.optInt("c") == 1 ? "⚡ " : "🔋 ") + "Şarj: %" + t.optInt("b"));
+        liquid.level = t.optInt("b") / 100f;
+      }
+      if (t.has("lat")) {
+        double lat = t.optDouble("lat"), lon = t.optDouble("lon");
+        mapText.setText("Konum ±" + t.optInt("acc") + " m");
+        String key = String.format(Locale.US, "%.4f,%.4f", lat, lon);
+        if (!key.equals(geocoded)) {
+          geocoded = key;
+          place.setText(key);
+          a.pool.execute(() -> address(lat, lon));
+        }
+      } else mapText.setText("Henüz konum gelmedi");
+    }
+    a.handler.postDelayed(() -> refreshPhone(status), 3000);
+  }
+
+  @SuppressWarnings("deprecation")
+  private void address(double lat, double lon) {
+    try {
+      List<Address> l = new Geocoder(a, new Locale("tr")).getFromLocation(lat, lon, 1);
+      if (l == null || l.isEmpty()) return;
+      Address d = l.get(0);
+      StringBuilder s = new StringBuilder();
+      for (String p : new String[]{d.getAdminArea(), d.getSubAdminArea(), d.getSubLocality()})
+        if (p != null) s.append(s.length() > 0 ? " / " : "").append(p);
+      String line = d.getMaxAddressLineIndex() >= 0 ? d.getAddressLine(0) : "";
+      a.handler.post(() -> place.setText(s + (line.isEmpty() ? "" : "\n" + line)));
+    } catch (Exception e) { }
+  }
+
+  /** Dalgalanan pil göstergesi. */
+  private final class Liquid extends View {
+    float level = 0, shown = 0;
+    final Paint p = new Paint(1);
+    Liquid() { super(a); }
+    @Override protected void onDraw(Canvas c) {
+      float w = getWidth(), h = getHeight(), t = android.os.SystemClock.uptimeMillis() / 500f;
+      shown += (level - shown) * .06f;
+      Path clip = new Path();
+      clip.addRoundRect(new RectF(0, 0, w, h), h / 2, h / 2, Path.Direction.CW);
+      c.save();
+      c.clipPath(clip);
+      c.drawColor(Ui.mix(ui.surf, ui.accent, .22f));
+      float edge = w * shown;
+      Path wave = new Path();
+      wave.moveTo(0, 0);
+      for (int i = 0; i <= 20; i++) wave.lineTo(edge + (float) Math.sin(i / 20f * 6.283f + t) * px(5) * (shown > .01f ? 1 : 0), h * i / 20);
+      wave.lineTo(0, h);
+      wave.close();
+      p.setColor(ui.accent);
+      c.drawPath(wave, p);
+      p.setColor(0x40FFFFFF);
+      c.drawRoundRect(px(14), px(8), w - px(14), px(22), px(7), px(7), p);
+      c.restore();
+      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(px(2)); p.setColor(ui.line);
+      c.drawRoundRect(px(1), px(1), w - px(1), h - px(1), h / 2, h / 2, p);
+      p.setStyle(Paint.Style.FILL);
+      postInvalidateDelayed(33);
+    }
+  }
+
+  /** Süs haritası ve zıplayan iğne (gerçek harita dokununca açılır). */
+  private final class Map extends View {
+    final Paint p = new Paint(1);
+    Map() { super(a); }
+    @Override protected void onDraw(Canvas c) {
+      float w = getWidth(), h = getHeight();
+      Path clip = new Path();
+      clip.addRoundRect(new RectF(0, 0, w, h), px(18), px(18), Path.Direction.CW);
+      c.save();
+      c.clipPath(clip);
+      c.drawColor(0xFFF3F1EC);
+      p.setColor(0xFFCDEBD2);
+      c.drawRect(0, 0, w * .38f, h * .34f, p);
+      p.setStyle(Paint.Style.STROKE);
+      p.setColor(0xFFC4DDF5); p.setStrokeWidth(px(12));
+      c.drawLine(w * .42f, -10, w * 1.05f, h * .55f, p);
+      p.setColor(Color.WHITE); p.setStrokeWidth(px(7));
+      c.drawLine(0, h * .62f, w, h * .3f, p);
+      c.drawLine(w * .22f, 0, w * .55f, h, p);
+      c.drawLine(0, h * .9f, w, h * .68f, p);
+      p.setColor(0xFFFFE7A8); p.setStrokeWidth(px(9));
+      c.drawLine(0, h * .28f, w, h * .86f, p);
+      p.setStyle(Paint.Style.FILL);
+      float bob = (float) Math.abs(Math.sin(android.os.SystemClock.uptimeMillis() / 450.0)) * px(8);
+      p.setColor(0x33000000);
+      c.drawOval(w / 2 - px(10), h * .56f, w / 2 + px(10), h * .56f + px(7), p);
+      c.save();
+      c.translate(w / 2 - px(24), h * .56f - px(46) - bob);
+      c.scale(px(48) / 24f, px(48) / 24f);
+      p.setColor(ui.accent);
+      c.drawPath(Ui.svg("M12 22s7-6.3 7-12a7 7 0 0 0-14 0c0 5.7 7 12 7 12z"), p);
+      p.setColor(Color.WHITE);
+      c.drawCircle(12, 10, 2.8f, p);
+      c.restore();
+      c.restore();
+      postInvalidateDelayed(33);
+    }
+  }
+}
