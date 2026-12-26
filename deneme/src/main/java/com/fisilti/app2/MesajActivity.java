@@ -26,6 +26,7 @@ import android.view.*;
 import android.view.animation.PathInterpolator;
 import android.widget.*;
 import org.json.*;
+import android.content.SharedPreferences;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -37,6 +38,7 @@ public class MesajActivity extends Activity {
   ScrollView scroll;
   EditText input;
   JSONArray list;
+  Senkron sync;
   String lastDay = "";
   Bubble last;
   FrameLayout root, overlay;
@@ -197,6 +199,10 @@ public class MesajActivity extends Activity {
     at(recBar, tap(() -> finishRecord(true)), px(310), px(17), px(64), px(43));
     col.addView(recBar, -1, px(72));
     setContentView(root);
+    sync = new Senkron(getSharedPreferences("mesaj", 0), getFilesDir(), this::incoming);
+    arama = new Arama(this);
+    sync.onSignal = arama::onSignal;
+    pair();
 
     try { list = new JSONArray(getSharedPreferences("mesaj", 0).getString("list", "[]")); }
     catch (JSONException e) { list = new JSONArray(); }
@@ -352,7 +358,292 @@ public class MesajActivity extends Activity {
     stickers.setVisibility(View.VISIBLE);
   }
 
-  void save() { getSharedPreferences("mesaj", 0).edit().putString("list", list.toString()).apply(); }
+  void save() {
+    getSharedPreferences("mesaj", 0).edit().putString("list", list.toString()).apply();
+    publish();
+  }
+
+  /** Listede değişen her şeyi (yeni, düzenlenen, silinen, tepki) karşıya gönderir. */
+  void publish() {
+    if (sync == null) return;
+    try {
+      for (int i = 0; i < list.length(); i++) {
+        JSONObject m = list.getJSONObject(i);
+        String key = m.optString("id");
+        if (key.isEmpty()) continue;
+        String path = "messages/" + key, react = m.optString("react");
+        JSONObject old = sync.docs.optJSONObject(path);
+        JSONObject d = old == null ? new JSONObject().put("uid", sync.id).put("ts", m.getLong("ts")).put("text", m.optString("text"))
+            .put("reactions", new JSONObject()) : new JSONObject(old.toString());
+        if (old == null && m.has("reply")) d.put("reply", new JSONObject().put("t", m.getString("reply")));
+        boolean changed = old == null;
+        if (old != null && !m.optBoolean("gelen") && !m.has("file") && !m.optString("text").equals(old.optString("text"))) {
+          d.put("text", m.optString("text")).put("edited", System.currentTimeMillis());
+          changed = true;
+        }
+        JSONObject r = d.optJSONObject("reactions");
+        if (r == null) d.put("reactions", r = new JSONObject());
+        String mine = r.optString(sync.id).equals("false") ? "" : r.optString(sync.id);
+        if (!m.optBoolean("peerReact") && !react.equals(mine)) {
+          r.put(sync.id, react.isEmpty() ? (Object) false : react);
+          changed = true;
+        }
+        if (old == null) attach(path, d, m);
+        if (old == null && d.optJSONObject("file") != null && d.getJSONObject("file").has("asset"))
+          sync.pushAsset(d.getJSONObject("file").getString("asset"), d.getJSONObject("file").optString("type"));
+        if (changed) sync.write(path, d);
+        if (old == null && demo && !m.optBoolean("gelen")) reply(m);
+      }
+    } catch (JSONException e) { }
+  }
+
+  /** Fotoğraf, çıkartma ve ses, WebView'li uygulamanın biçimiyle gider. */
+  void attach(String path, JSONObject d, JSONObject m) throws JSONException {
+    if (m.has("voice")) {
+      d.put("file", new JSONObject().put("name", "ses.m4a").put("type", "audio/mp4").put("size", new File(m.getString("voice")).length()));
+      sync.media.put(path, m.getString("voice"));
+      return;
+    }
+    if (m.has("vid") || m.has("file")) {
+      boolean video = m.has("vid");
+      File f = new File(m.getString(video ? "vid" : "file"));
+      String key = sync.keepAsset(f);
+      if (key == null) return;
+      d.put("text", "").put("file", new JSONObject().put("name", video ? "video.mp4" : m.optString("name", "dosya"))
+          .put("type", video ? "video/mp4" : m.optString("mime", "application/octet-stream")).put("size", f.length()).put("asset", key));
+      return;
+    }
+    boolean photo = m.has("img");
+    if (!photo && !m.has("stk")) return;
+    BitmapFactory.Options o = new BitmapFactory.Options();
+    o.inJustDecodeBounds = true;
+    String src = m.getString(photo ? "img" : "stk");
+    BitmapFactory.decodeFile(src, o);
+    int max = photo ? 1280 : 320;
+    o.inSampleSize = 1;
+    while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > max) o.inSampleSize *= 2;
+    o.inJustDecodeBounds = false;
+    Bitmap b = BitmapFactory.decodeFile(src, o);
+    if (b == null) return;
+    File f = new File(getFilesDir(), "giden-" + UUID.randomUUID());
+    try (FileOutputStream out = new FileOutputStream(f)) {
+      b.compress(photo ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG, 80, out);
+    } catch (IOException e) { return; }
+    d.put(photo ? "img" : "sticker", photo ? new JSONObject().put("w", b.getWidth()).put("h", b.getHeight()) : new JSONObject());
+    sync.media.put(path, f.getPath());
+  }
+
+  /** Gelen dosyayı ekrandaki mesaja bağlar; false: gösterilemiyor. */
+  boolean show(String path, JSONObject d, JSONObject m) throws JSONException {
+    if (m.has("img") || m.has("stk") || m.has("voice") || m.has("file")) return true;
+    String file = sync.media.optString(path);
+    JSONObject f = d.optJSONObject("file");
+    if (f != null && f.has("asset")) {
+      file = sync.assetPath(f.optString("asset"));
+      if (file == null) return false;
+      String type = f.optString("type");
+      if (type.startsWith("video")) {
+        String thumb = poster(file);
+        if (thumb == null) return false;
+        m.put("vid", file).put("img", thumb);
+        return true;
+      }
+      if (!type.startsWith("audio")) {
+        m.put("file", file).put("name", f.optString("name", "dosya")).put("mime", type);
+        return true;
+      }
+    } else if (f != null && !f.optString("type").startsWith("audio") && !file.isEmpty()) {
+      m.put("file", file).put("name", f.optString("name", "dosya")).put("mime", f.optString("type"));
+      return true;
+    }
+    if (file.isEmpty()) return false;
+    if (d.has("img")) m.put("img", file);
+    else if (d.has("sticker")) m.put("stk", file);
+    else if (d.optJSONObject("file") != null && d.getJSONObject("file").optString("type").startsWith("audio")) {
+      long length = 0;
+      try {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        r.setDataSource(file);
+        length = Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
+        r.release();
+      } catch (Exception e) { }
+      m.put("voice", file).put("dur", length).put("wave", String.join(",", Collections.nCopies(40, "30")));
+    } else return false;
+    return true;
+  }
+
+  String poster(String video) {
+    File out = new File(video + ".jpg");
+    if (out.exists()) return out.getPath();
+    try {
+      MediaMetadataRetriever r = new MediaMetadataRetriever();
+      r.setDataSource(video);
+      Bitmap b = r.getFrameAtTime(0);
+      r.release();
+      if (b == null) return null;
+      try (FileOutputStream o = new FileOutputStream(out)) { b.compress(Bitmap.CompressFormat.JPEG, 80, o); }
+      return out.getPath();
+    } catch (Exception e) { return null; }
+  }
+
+  /** Gelen dosyaya dokununca İndirilenler'e kopyalar. */
+  void download(JSONObject m) {
+    if (Build.VERSION.SDK_INT < 29) { say("Dosya kaydetmek için Android 10 gerekli"); return; }
+    try {
+      ContentValues v = new ContentValues();
+      v.put("_display_name", new File(m.optString("name", "dosya")).getName());
+      Uri to = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+      try (InputStream in = new FileInputStream(m.optString("file")); OutputStream out = getContentResolver().openOutputStream(to)) {
+        byte[] b = new byte[65536];
+        for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+      }
+      say("İndirilenler'e kaydedildi");
+    } catch (Exception e) { say("Kaydedilemedi"); }
+  }
+
+  boolean demo;
+
+  /** Sunucuya hiç bağlanmadan, karşıdan yazılıyormuş gibi bir mesaj. */
+  void fake(String key, String text, String quote) {
+    try {
+      JSONObject d = new JSONObject().put("uid", "demo").put("ts", System.currentTimeMillis()).put("text", text);
+      if (quote != null) d.put("reply", new JSONObject().put("t", quote));
+      sync.receive(new JSONObject().put("t", "w").put("p", "messages/demo" + key).put("d", d).toString());
+    } catch (JSONException e) { }
+  }
+
+  void reply(JSONObject m) {
+    String[] words = {"Seni çok özledim 🥺", "Hehe 💗", "Akşam konuşalım mı?", "Sen ne yapıyorsun? 🎀"};
+    String text = m.has("img") ? "Çok güzel çıkmışsın 🥰" : m.has("voice") ? "Sesin ne tatlı 💗" : words[(int) (Math.random() * words.length)];
+    handler.postDelayed(() -> { if (demo) fake(Long.toString(System.nanoTime(), 36), text, null); }, 1200);
+  }
+
+  void startDemo() {
+    demo = true;
+    getSharedPreferences("mesaj", 0).edit().putBoolean("demo", true).apply();
+    fake("1", "Merhaba sevgilim 💗", null);
+    fake("2", "Bu demo sohbet, istediğini dene 🎀", null);
+    fake("3", "Uzun bas: tepki, yanıtla, sil. Fotoğraf ve ses de at!", "Merhaba sevgilim 💗");
+  }
+
+  /** Gerçek sohbete geçmeden önce demo mesajları silinir; asla karşıya gitmez. */
+  void endDemo() {
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    if (!sp.getBoolean("demo", false)) return;
+    demo = false;
+    for (int i = list.length() - 1; i >= 0; i--) {
+      JSONObject m = list.optJSONObject(i);
+      if (m.optBoolean("demo") || m.optString("id").startsWith("demo")) list.remove(i);
+    }
+    sp.edit().putString("list", list.toString()).remove("demo").apply();
+    sync.clear();
+    render();
+  }
+
+  void erase(int i) {
+    String path = "messages/" + list.optJSONObject(i).optString("id");
+    JSONObject d = sync.docs.optJSONObject(path);
+    list.remove(i);
+    save();
+    if (d != null) try { sync.write(path, new JSONObject(d.toString()).put("deleted", true).put("text", "")); }
+    catch (JSONException e) { }
+  }
+
+  /** Sunucudan gelen belgeleri ekrandaki listeye işler. */
+  void incoming() {
+    try {
+      Map<String, Integer> at = new HashMap<>();
+      for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).has("id")) at.put(list.getJSONObject(i).getString("id"), i);
+      List<JSONObject> fresh = new ArrayList<>();
+      Set<Integer> dead = new TreeSet<>(Collections.reverseOrder());
+      boolean dirty = false;
+      for (Iterator<String> it = sync.docs.keys(); it.hasNext(); ) {
+        String path = it.next(), key = path.substring(9);
+        JSONObject d = sync.docs.getJSONObject(path);
+        Integer i = at.get(key);
+        if (d.optBoolean("deleted")) { if (i != null) dead.add(i); continue; }
+        JSONObject m = i == null ? new JSONObject().put("id", key).put("ts", d.optLong("ts")) : list.getJSONObject(i);
+        String before = m.toString();
+        if (!d.optString("uid").equals(sync.id)) m.put("gelen", true);
+        boolean media = (d.has("img") || d.has("sticker") || d.has("file")) && show(path, d, m);
+        m.put("text", m.has("file") ? "📄 " + m.optString("name") : media ? "" : body(d));
+        JSONObject q = d.optJSONObject("reply"), r = d.optJSONObject("reactions");
+        if (q != null) m.put("reply", q.optString("t"));
+        m.remove("react"); m.remove("peerReact");
+        if (r != null) {
+          String mine = r.optString(sync.id), other = "";
+          for (Iterator<String> k = r.keys(); k.hasNext(); ) {
+            String who = k.next();
+            if (!who.equals(sync.id) && !r.optString(who).equals("false")) other = r.optString(who);
+          }
+          if (!mine.isEmpty() && !mine.equals("false")) m.put("react", mine);
+          else if (!other.isEmpty()) m.put("react", other).put("peerReact", true);
+        }
+        if (i == null) fresh.add(m);
+        else if (!before.equals(m.toString())) dirty = true;
+      }
+      if (fresh.isEmpty() && dead.isEmpty() && !dirty) return;
+      if (!dead.isEmpty()) { close(); cancel(); }
+      for (int i : dead) list.remove(i);
+      Collections.sort(fresh, (a, b) -> Long.compare(a.optLong("ts"), b.optLong("ts")));
+      for (JSONObject m : fresh) list.put(m);
+      getSharedPreferences("mesaj", 0).edit().putString("list", list.toString()).apply();
+      int y = scroll.getScrollY();
+      boolean bottom = y + scroll.getHeight() >= feed.getHeight() - px(80);
+      render();
+      if (!bottom && fresh.isEmpty()) scroll.post(() -> scroll.post(() -> scroll.scrollTo(0, y)));
+    } catch (JSONException e) { }
+  }
+
+  String body(JSONObject d) {
+    String t = d.optString("text");
+    if (!t.isEmpty()) return t;
+    if (d.has("call")) return "📞 Arama";
+    if (d.optBoolean("sticker") || d.optJSONObject("sticker") != null || !d.optString("sticker").isEmpty() && !d.optString("sticker").equals("false")) return "Çıkartma (henüz gösterilemiyor)";
+    return "📎 Fotoğraf / dosya (henüz gösterilemiyor)";
+  }
+
+  /** WebView'li uygulamadaki "gizli kelime" girişi. */
+  void pair() {
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    if (sp.getString("oda", null) != null) {
+      endDemo(); sync.start(sp.getString("oda", null)); watch(); return; }
+    EditText e = new EditText(this);
+    e.setSingleLine(true);
+    new AlertDialog.Builder(this).setTitle("💗 Sevgilime git").setMessage("Gizli kelime").setView(e)
+        .setNegativeButton("Sonra", null)
+        .setNeutralButton("Demo sohbet", (d, w) -> startDemo())
+        .setPositiveButton("Gir", (d, w) -> {
+          if (!e.getText().toString().trim().equalsIgnoreCase("novrxkalpada")) { say("Kelime yanlış, tekrar dene."); pair(); return; }
+          endDemo();
+          sp.edit().putString("oda", "nvrxkalpada").apply();
+          sync.start("nvrxkalpada");
+          watch();
+        }).show();
+  }
+
+  void watch() {
+    if (Build.VERSION.SDK_INT >= 33) allowed("android.permission.POST_NOTIFICATIONS", 7);
+    Intent i = new Intent(this, Bildirim.class);
+    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    Bildirim.visible = true;
+    getSystemService(android.app.NotificationManager.class).cancel(2);
+  }
+
+  @Override protected void onPause() {
+    Bildirim.visible = false;
+    super.onPause();
+  }
+
+  @Override protected void onDestroy() {
+    if (arama != null) arama.hangup();
+    if (sync != null) sync.stop();
+    super.onDestroy();
+  }
 
   void send() {
     String t = input.getText().toString().trim();
@@ -368,6 +659,12 @@ public class MesajActivity extends Activity {
   }
 
   void push(JSONObject m) {
+    if (demo) try { m.put("demo", true); } catch (JSONException e) { }
+    if (m.has("voice") && new File(m.optString("voice")).length() > 700_000) say("Ses çok uzun, karşıya gönderilmedi");
+    else if (m.has("vid") && new File(m.optString("vid")).length() > 50_000_000) say("Video çok büyük, karşıya gönderilmedi");
+    else if (!m.has("gift"))
+      try { m.put("id", "d" + Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().substring(0, 6)); }
+      catch (JSONException e) { }
     list.put(m); save();
     if (last != null) { last.isLast = false; last.invalidate(); }
     add(list.length() - 1, true);
@@ -442,6 +739,7 @@ public class MesajActivity extends Activity {
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("vid")) watch(m.optString("vid"));
+        else if (m.has("file")) download(m);
         else if (m.has("geo")) {
           try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.optString("geo")))); }
           catch (ActivityNotFoundException x) { say("Harita uygulaması yok"); }
@@ -453,7 +751,7 @@ public class MesajActivity extends Activity {
     });
     v.setOnTouchListener((x, e) -> g.onTouchEvent(e));
     LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
-    l.gravity = Gravity.END;
+    l.gravity = m.optBoolean("gelen") ? Gravity.START : Gravity.END;
     l.topMargin = px(newDay ? 20 : 4);
     feed.addView(v, l);
     last = v;
@@ -487,7 +785,8 @@ public class MesajActivity extends Activity {
   void react(int i, String emoji) {
     JSONObject m = list.optJSONObject(i);
     try {
-      if (emoji.equals(m.optString("react"))) m.remove("react"); else m.put("react", emoji);
+      if (emoji.equals(m.optString("react")) && !m.has("peerReact")) m.remove("react"); else m.put("react", emoji);
+      m.remove("peerReact");
     } catch (JSONException e) { }
     save();
     int y = scroll.getScrollY();
@@ -516,7 +815,7 @@ public class MesajActivity extends Activity {
     back.setRenderEffect(e); page.setRenderEffect(e);
   }
 
-  @Override public void onBackPressed() { if (overlay != null) close(); else super.onBackPressed(); }
+  @Override public void onBackPressed() { if (arama.active()) return; if (overlay != null) close(); else super.onBackPressed(); }
 
   void hit(int x, int y, int w, int h, Runnable action) {
     View v = new View(this);
@@ -564,7 +863,7 @@ public class MesajActivity extends Activity {
       if (text.isEmpty()) return;
       cancel(); edit = i; input.setText(text); input.setSelection(input.length()); quoteBar("Düzenle", text);
     });
-    hit(px(119), y + px(177), px(248), px(53), () -> { cancel(); list.remove(i); save(); render(); });
+    hit(px(119), y + px(177), px(248), px(53), () -> { cancel(); erase(i); render(); });
     blur(true);
     root.addView(overlay, -1, -1);
   }
@@ -672,6 +971,7 @@ public class MesajActivity extends Activity {
     slide(overlay, tall);
     TextureView view = new TextureView(this);
     at(overlay, view, (W - H * 3 / 4) / 2, 0, H * 3 / 4, H);
+    view.setScaleX(camId == 1 ? -1 : 1); // ön kamera aynalanmaz: görünen = gönderilen
     final Paint look = new Paint();
     look.setColorFilter(new ColorMatrixColorFilter(matrix()));
     view.setLayerType(View.LAYER_TYPE_HARDWARE, look);
@@ -973,64 +1273,11 @@ public class MesajActivity extends Activity {
 
   void mic(boolean on) { ((AudioManager) getSystemService(AUDIO_SERVICE)).setMicrophoneMute(!on); }
 
+  Arama arama;
+
   void calling(boolean video) {
-    if (!allowed(Manifest.permission.RECORD_AUDIO, 1) || video && !allowed(Manifest.permission.CAMERA, 3)) return;
-    screen(Color.BLACK);
-    slide(overlay, tall);
-    overlay.setOnClickListener(null);
-    overlay.addView(image(video ? R.drawable.m_vcall : R.drawable.m_call), -1, -1);
-    View halo = new View(this);
-    halo.setBackground(pill(0, 99, Color.WHITE));
-    at(overlay, halo, px(131), vy(121) - px(65), px(130), px(130));
-    pulse = ValueAnimator.ofFloat(0, 1);
-    pulse.setDuration(1600);
-    pulse.setRepeatCount(ValueAnimator.INFINITE);
-    pulse.addUpdateListener(an -> {
-      float f = (float) an.getAnimatedValue();
-      halo.setScaleX(1 + .45f * f); halo.setScaleY(1 + .45f * f); halo.setAlpha(1 - f);
-    });
-    pulse.start();
-    if (video) {
-      TextureView v = new TextureView(this);
-      at(overlay, v, px(282), vy(14), px(96), px(128));
-      v.setClipToOutline(true);
-      v.setOutlineProvider(new ViewOutlineProvider() {
-        @Override public void getOutline(View view, Outline o) { o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), px(16)); }
-      });
-      v.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-        public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
-          try {
-            cam = Camera.open(Camera.getNumberOfCameras() > 1 ? 1 : 0);
-            cam.setDisplayOrientation(90);
-            cam.setPreviewTexture(st);
-            cam.startPreview();
-          } catch (Exception e) { say("Kamera açılamadı"); }
-        }
-        public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { }
-        public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
-        public void onSurfaceTextureUpdated(SurfaceTexture st) { }
-      });
-      ImageView muted = image(R.drawable.m_muted), off = image(R.drawable.m_camoff);
-      at(overlay, muted, px(54), vy(674), px(76), vy(91));
-      at(overlay, off, px(146), vy(674), px(101), vy(91));
-      muted.setVisibility(micOn ? View.GONE : View.VISIBLE);
-      off.setVisibility(camOn ? View.GONE : View.VISIBLE);
-      v.setAlpha(camOn ? 1 : 0);
-      mic(micOn);
-      at(overlay, tap(() -> {
-        micOn = !micOn; mic(micOn);
-        muted.setVisibility(micOn ? View.GONE : View.VISIBLE);
-      }), px(54), vy(674), px(76), vy(91));
-      at(overlay, tap(() -> {
-        camOn = !camOn; v.setAlpha(camOn ? 1 : 0);
-        off.setVisibility(camOn ? View.GONE : View.VISIBLE);
-      }), px(146), vy(674), px(101), vy(91));
-      hit(px(262), vy(674), px(76), vy(91), () -> { });
-    } else {
-      hit(px(160), vy(678), px(72), vy(80), () -> { });
-    }
-    tone = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70);
-    tone.startTone(ToneGenerator.TONE_SUP_RINGTONE);
+    close();
+    arama.start(video);
   }
 
   void film() {
@@ -1450,7 +1697,18 @@ public class MesajActivity extends Activity {
     try (Cursor q = getContentResolver().query(uri, new String[]{"_display_name"}, null, null, null)) {
       if (q != null && q.moveToFirst()) name = q.getString(0);
     }
-    try { send(new JSONObject().put("text", "📄 " + name)); } catch (JSONException e) { }
+    File f = new File(getFilesDir(), "dosya-" + System.nanoTime());
+    try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(f)) {
+      byte[] buf = new byte[65536];
+      long total = 0;
+      for (int n; (n = in.read(buf)) > 0; ) {
+        if ((total += n) > 50_000_000) { say("Dosya çok büyük (en fazla 50 MB)"); f.delete(); return; }
+        out.write(buf, 0, n);
+      }
+      String mime = getContentResolver().getType(uri);
+      send(new JSONObject().put("text", "📄 " + name).put("file", f.getPath()).put("name", name)
+          .put("mime", mime == null ? "application/octet-stream" : mime));
+    } catch (Exception e) { say("Dosya okunamadı"); }
   }
 
   void location() {
@@ -1681,7 +1939,8 @@ public class MesajActivity extends Activity {
       c.save(); c.translate(0, 2 * u);
       for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shape, p); }
       c.restore();
-      p.setStyle(Paint.Style.FILL); p.setColor(MINE[tema]); c.drawPath(shape, p);
+      boolean in = msg.optBoolean("gelen");
+      p.setStyle(Paint.Style.FILL); p.setColor(in ? SURF[tema] : MINE[tema]); c.drawPath(shape, p);
       c.save(); c.clipPath(shape); c.translate(0, u);
       p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0xB3FFFFFF); c.drawPath(shape, p);
       c.restore();
@@ -1732,20 +1991,22 @@ public class MesajActivity extends Activity {
           p.setColor(CHIP[tema]); c.drawRect(box.left, box.top, box.left + 3 * u, box.bottom, p);
           c.restore();
           p.setColor(Color.WHITE); p.setTypeface(font(700)); p.setTextSize(12 * u);
-          c.drawText("Sen", 27 * u, y + 16 * u, p);
+          c.drawText(in ? "" : "Sen", 27 * u, y + 16 * u, p);
           TextPaint q = new TextPaint(tp);
           q.setTextSize(13.5f * u);
           String cut = TextUtils.ellipsize(quote.replace('\n', ' '), q, w - 51 * u, TextUtils.TruncateAt.END).toString();
           c.drawText(cut, 27 * u, y + 33 * u, q);
           y += 47 * u;
         }
+        tp.setColor(in ? TYPE[tema] : Color.WHITE);
         c.save(); c.translate(16 * u, y); layout.draw(c); c.restore();
       }
       float mid = layout != null ? h - 18 * u : h - 14 * u;
-      p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int) (217 * metaT), 255, 255, 255)); p.setTypeface(medium); p.setTextSize(11.5f * u);
+      p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int) (217 * metaT), 255, 255, 255)); if (in) p.setColor(0xFFB0507E); p.setTypeface(medium); p.setTextSize(11.5f * u);
       p.setTextAlign(Paint.Align.RIGHT);
       c.drawText(time, w - 37 * u, mid + (8 - 4 * metaT) * u, p);
       p.setTextAlign(Paint.Align.LEFT);
+      if (in) { chip(c, w, h); return; }
       c.save(); c.translate(w - 34 * u, mid - 7 * u); c.scale(.86f * u, .86f * u);
       Path tick = new Path();
       tick.moveTo(2.5f, 8.5f); tick.rLineTo(3.5f, 3.5f); tick.rLineTo(7.5f, -8);
