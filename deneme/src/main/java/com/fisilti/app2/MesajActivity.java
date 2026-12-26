@@ -466,9 +466,9 @@ public class MesajActivity extends Activity {
         ValueAnimator move = ValueAnimator.ofFloat(0, 1);
         move.setDuration(480); move.setInterpolator(new PathInterpolator(.2f, 1.25f, .35f, 1));
         move.addUpdateListener(an -> {
-          float f = (float) an.getAnimatedValue();
-          v.setScaleX(.8f + .2f * f); v.setScaleY(.8f + .2f * f);
-          v.setTranslationX(px(12) * (1 - f)); v.setTranslationY(px(16) * (1 - f));
+          float q = (float) an.getAnimatedValue();
+          v.setScaleX(.8f + .2f * q); v.setScaleY(.8f + .2f * q);
+          v.setTranslationX(px(12) * (1 - q)); v.setTranslationY(px(16) * (1 - q));
         });
         move.start();
         ValueAnimator meta = ValueAnimator.ofFloat(0, 800);
