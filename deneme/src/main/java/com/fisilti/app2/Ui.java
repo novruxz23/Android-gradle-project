@@ -23,6 +23,11 @@ final class Ui {
     theme();
   }
 
+  boolean dark;
+
+  /** Kart zemini: açık temada beyaza, koyu temada hafifçe aydınlığa doğru. */
+  int soft(float t) { return mix(surf, Color.WHITE, dark ? t * .12f : t); }
+
   void theme() {
     int tema = c.getSharedPreferences("mesaj", 0).getInt("tema", 0), i = 0;
     String[] a = null;
@@ -32,7 +37,9 @@ final class Ui {
     if (a == null) a = "pembe|Pembe|#F06BA5|#EE5C9C|#FFFFFF|#FFE4F0|#F6A6C8|#7A1D4A|#FFFFFF".split("\\|");
     mine = Color.parseColor(a[2]); accent = Color.parseColor(a[3]); surf = Color.parseColor(a[5]);
     line = Color.parseColor(a[6]); fg = Color.parseColor(a[7]);
-    if (Color.luminance(accent) > .9f) accent = mine; // beyaz çipli temalar
+    dark = Color.luminance(surf) < .2f;
+    if (dark) accent = mix(mine, Color.WHITE, .28f); // koyu temalarda çip rengi zeminle aynı
+    else if (accent == surf || Color.luminance(accent) > .75f) accent = mine; // açık çipli temalar
   }
 
   Typeface font(int w) {

@@ -52,6 +52,7 @@ final class Arama {
     VideoTrack cam, screen, remote, remoteScreen, shown;
     VideoSource camSource, screenSource;
     CameraVideoCapturer capturer;
+    boolean back;
     VideoCapturer screenCapturer;
     SurfaceTextureHelper helper, screenHelper;
     final List<IceCandidate> early = new ArrayList<>();
@@ -445,6 +446,8 @@ final class Arama {
     return t;
   }
 
+  private boolean mirror() { return !c.back && a.getSharedPreferences("mesaj", 0).getBoolean("ayna", true); }
+
   private void screen(String text) {
     c.view = new FrameLayout(a);
     c.view.setBackground(background());
@@ -456,7 +459,7 @@ final class Arama {
     c.local = new SurfaceViewRenderer(a);
     c.local.init(egl.getEglBaseContext(), null);
     c.local.setZOrderMediaOverlay(true);
-    c.local.setMirror(false); // aynalanmaz: görünen = karşının gördüğü
+    c.local.setMirror(mirror()); // kendi görüntün aynadaki gibi; karşı taraf seni olduğun gibi görür
     c.local.setVisibility(View.GONE);
     FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(96), px(136), Gravity.TOP | Gravity.RIGHT);
     l.topMargin = l.rightMargin = px(14);
@@ -585,7 +588,22 @@ final class Arama {
         () -> { c.muted = !c.muted; c.mic.setEnabled(!c.muted); buttons(); state(); paint(); });
     button(c.camOn ? Ui.I_CAM : Ui.I_CAMOFF, "Kamera", c.camOn ? Color.WHITE : glass, c.camOn ? ui.accent : Color.WHITE,
         () -> { camera(!c.camOn); buttons(); state(); });
-    button(Ui.I_FLIP, "Çevir", glass, Color.WHITE, () -> { if (c.camOn) c.capturer.switchCamera(null); });
+    button(Ui.I_FLIP, "Çevir", glass, Color.WHITE, () -> {
+      if (!c.camOn) return;
+      Call mine = c;
+      mine.capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+        public void onCameraSwitchDone(boolean front) {
+          a.handler.post(() -> {
+            mine.back = !front;
+            if (mine.local == null) return;
+            mine.local.setMirror(mirror());
+            mine.local.setRotationY(90);
+            mine.local.animate().rotationY(0).setDuration(300).start();
+          });
+        }
+        public void onCameraSwitchError(String error) { }
+      });
+    });
     button(Ui.I_SCREEN, c.sharing ? "Durdur" : "Ekran", c.sharing ? Color.WHITE : glass, c.sharing ? ui.accent : Color.WHITE, this::share);
     button(Ui.I_END, c.live ? "Bitir" : "İptal", 0xFFFF4D7A, Color.WHITE, this::hangup);
   }

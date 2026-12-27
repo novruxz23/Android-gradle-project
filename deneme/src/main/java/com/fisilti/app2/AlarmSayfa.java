@@ -37,7 +37,7 @@ final class AlarmSayfa {
   private LinearLayout card() {
     LinearLayout l = new LinearLayout(a);
     l.setOrientation(LinearLayout.VERTICAL);
-    l.setBackground(ui.pill(Ui.mix(ui.surf, Color.WHITE, .15f), 34, 0x8CFFFFFF));
+    l.setBackground(ui.pill(ui.soft(.15f), 34, 0x8CFFFFFF));
     l.setPadding(px(14), px(16), px(14), px(16));
     l.setElevation(px(3));
     return l;
@@ -91,7 +91,7 @@ final class AlarmSayfa {
     col.addView(sky, -1, px(214));
 
     FrameLayout seg = new FrameLayout(a);
-    seg.setBackground(ui.pill(Ui.mix(ui.surf, Color.WHITE, .3f), 99, 0x8CFFFFFF));
+    seg.setBackground(ui.pill(ui.soft(.3f), 99, 0x8CFFFFFF));
     seg.setPadding(px(6), px(6), px(6), px(6));
     thumb = new View(a);
     thumb.setBackground(ui.grad(99, Ui.mix(ui.accent, Color.WHITE, .2f), ui.accent));
@@ -119,7 +119,7 @@ final class AlarmSayfa {
     FrameLayout wheels = new FrameLayout(a);
     wheels.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .14f), 28, 0));
     View band = new View(a);
-    GradientDrawable bg = ui.pill(Ui.mix(ui.surf, Color.WHITE, .4f), 20, 0);
+    GradientDrawable bg = ui.pill(ui.soft(.4f), 20, 0);
     bg.setStroke(px(2), ui.accent);
     band.setBackground(bg);
     FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-1, px(60), Gravity.CENTER);

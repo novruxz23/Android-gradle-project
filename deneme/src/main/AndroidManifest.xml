@@ -26,7 +26,7 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
-  <application android:label="Fisilti2" android:icon="@mipmap/ic_launcher">
+  <application android:name=".Hata" android:label="Fisilti2" android:icon="@mipmap/ic_launcher">
     <activity android:name=".MesajActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:windowSoftInputMode="adjustResize" android:launchMode="singleTask" android:supportsPictureInPicture="true"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:screenOrientation="portrait">
@@ -38,6 +38,8 @@
     <activity android:name=".AlarmEkrani" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:excludeFromRecents="true" android:launchMode="singleInstance" android:screenOrientation="portrait"
         android:showWhenLocked="true" android:turnScreenOn="true" android:taskAffinity="com.fisilti.app2.alarm"/>
+    <activity android:name=".HataEkrani" android:exported="false" android:process=":hata"
+        android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
     <service android:name=".Bildirim" android:exported="false" android:foregroundServiceType="dataSync|remoteMessaging|location"/>
     <service android:name=".AlarmServis" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     <service android:name=".AramaServis" android:exported="false" android:foregroundServiceType="microphone|camera|mediaProjection|dataSync"/>

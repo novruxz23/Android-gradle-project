@@ -78,6 +78,7 @@ public class MesajActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    Hata.sonKapanis(this); // önceki çökmenin raporu varsa gösterilir
     ui = new Ui(this);
     panels = new Paneller(this);
     u = ui.u;
@@ -126,6 +127,8 @@ public class MesajActivity extends Activity {
     feed.setClipChildren(false);
     feed.setClipToPadding(false);
     scroll.addView(feed);
+    scroll.setVerticalFadingEdgeEnabled(true); // mesajlar çubukların kenarında düz çizgiyle kesilmesin
+    scroll.setFadingEdgeLength(px(20));
     col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
     rbar = new LinearLayout(this);
@@ -145,7 +148,7 @@ public class MesajActivity extends Activity {
     input.setSingleLine(true);
     input.setTypeface(font(400));
     input.setTextSize(0, 16 * u);
-    input.setTextColor(TYPE[tema]);
+    input.setTextColor(ui.fg);
     input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
     input.setImeOptions(4);
     input.setOnEditorActionListener((v, a, e) -> { send(); return true; });
@@ -243,6 +246,7 @@ public class MesajActivity extends Activity {
     header();
     pair();
     incoming();
+    if (Temalar.reopen >= 0) root.post(() -> new Temalar(this).open(true));
     fromCall(getIntent());
   }
 
@@ -414,6 +418,10 @@ public class MesajActivity extends Activity {
 
   @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
     super.onRequestPermissionsResult(code, p, r);
+    boolean any = false;
+    for (int x : r) any |= x == PackageManager.PERMISSION_GRANTED;
+    if (code == 2 && r.length > 0) { if (any) pick(); else Secici.system(this); }
+    if (code == 3 && any) camera();
     if (code == 7 && sync != null && getSharedPreferences("mesaj", 0).getString("oda", null) != null) {
       Bildirim.baslat(this);
       battery();
@@ -549,7 +557,7 @@ public class MesajActivity extends Activity {
     LinearLayout card = card("Çıkartmalar");
     LinearLayout row = new LinearLayout(this);
     row.setPadding(px(8), 0, px(8), 0);
-    TextView add = ui.center("＋", 34, ui.accent, ui.black);
+    TextView add = ui.center("＋\nÇıkartma yap", 12, ui.accent, ui.black);
     add.setBackground(pill(SURF[tema], 18, LINE[tema]));
     add.setOnClickListener(z -> startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 2));
     row.addView(add, Ui.lp(px(79), px(79), px(4), 0, px(4), 0));
@@ -564,6 +572,11 @@ public class MesajActivity extends Activity {
         try { push(new JSONObject().put("text", "").put("stk", f.getPath()).put("ts", System.currentTimeMillis())); }
         catch (JSONException e) { }
       });
+      v.setOnLongClickListener(z -> {
+        new AlertDialog.Builder(this).setMessage("Bu çıkartma silinsin mi?").setNegativeButton("Vazgeç", null)
+            .setPositiveButton("Sil", (d2, w2) -> { f.delete(); showStickers(); }).show();
+        return true;
+      });
       Ui.press(v);
       row.addView(v, Ui.lp(px(79), px(79), px(4), 0, px(4), 0));
       v.setRotation(-12);
@@ -577,6 +590,11 @@ public class MesajActivity extends Activity {
     at(stickers, card, px(9), px(30), px(342), px(145));
     stickers.setVisibility(View.VISIBLE);
     ui.enter(card, 0, 12, .97f, 280, 0);
+  }
+
+  void showStickers() {
+    stickers.setVisibility(View.GONE);
+    toggleStickers();
   }
 
   /** Çıkartma ve hediye panellerinin zemini. */
@@ -610,6 +628,7 @@ public class MesajActivity extends Activity {
         if (old == null && m.has("reply")) d.put("reply", new JSONObject().put("t", m.getString("reply")));
         if (old == null && m.has("gift")) d.put("gift", m.getInt("gift") + 1); // WebView'de 1'den başlar
         if (old == null && m.has("call")) d.put("call", m.getJSONObject("call"));
+        if (old == null && m.optBoolean("ayna")) d.put("ayna", true);
         boolean changed = old == null;
         if (old != null && !m.optBoolean("gelen") && !m.has("file") && !m.has("call") && !m.optString("text").equals(old.optString("text"))) {
           d.put("text", m.optString("text")).put("edited", System.currentTimeMillis());
@@ -679,6 +698,12 @@ public class MesajActivity extends Activity {
       if (type.startsWith("video")) {
         String thumb = poster(file);
         if (thumb == null) return false;
+        if (d.optBoolean("ayna")) {
+          m.put("ayna", true);
+          Bitmap b = BitmapFactory.decodeFile(thumb);
+          if (b != null) try (FileOutputStream out = new FileOutputStream(thumb)) { flip(b).compress(Bitmap.CompressFormat.JPEG, 80, out); }
+          catch (IOException e) { }
+        }
         m.put("vid", file).put("img", thumb);
         return true;
       }
@@ -712,7 +737,8 @@ public class MesajActivity extends Activity {
     try {
       MediaMetadataRetriever r = new MediaMetadataRetriever();
       r.setDataSource(video);
-      Bitmap b = r.getFrameAtTime(0);
+      Bitmap b = r.getFrameAtTime(500_000);
+      if (b == null) b = r.getFrameAtTime(0);
       r.release();
       if (b == null) return null;
       try (FileOutputStream o = new FileOutputStream(out)) { b.compress(Bitmap.CompressFormat.JPEG, 80, o); }
@@ -847,6 +873,16 @@ public class MesajActivity extends Activity {
     if (sp.getString("oda", null) != null) {
       endDemo(); sync.start(sp.getString("oda", null)); watch(); return; }
     if (pairing != null && pairing.active()) return;
+    // tema değişince ekran yeniden kurulur; "Demo" ya da "Sonra" diyene kodu tekrar sorma (menüde "Eşleş" var)
+    if (sp.getBoolean("eslesmeSonra", false) || sp.getBoolean("demo", false) || pairAsked) return;
+    openPairing();
+  }
+
+  static boolean pairAsked;
+
+  void openPairing() {
+    pairAsked = true;
+    close();
     pairing = new Eslesme(this);
     pairing.open();
   }
@@ -961,12 +997,12 @@ public class MesajActivity extends Activity {
     rbar.removeAllViews();
     LinearLayout col2 = new LinearLayout(this);
     col2.setOrientation(LinearLayout.VERTICAL);
-    col2.addView(label(title, 12, CHIP[tema], semi));
-    TextView b = label(body, 13.5f, 0xFFB0507E, medium);
+    col2.addView(label(title, 12, ui.accent, semi));
+    TextView b = label(body, 13.5f, ui.fg, medium);
     b.setSingleLine(true); b.setEllipsize(TextUtils.TruncateAt.END);
     col2.addView(b);
     rbar.addView(col2, new LinearLayout.LayoutParams(0, -2, 1));
-    TextView x = label("×", 20, 0xFFB0507E, medium);
+    TextView x = label("×", 20, ui.accent, medium);
     x.setPadding(px(12), 0, px(6), 0);
     x.setOnClickListener(v -> { if (edit >= 0) input.setText(""); cancel(); });
     rbar.addView(x);
@@ -1002,13 +1038,14 @@ public class MesajActivity extends Activity {
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
-        else if (m.has("vid")) watch(m.optString("vid"));
+        else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
+        else if (m.has("img")) Goruntule.photo(MesajActivity.this, m.optString("img"));
         else if (m.has("file")) download(m);
         else if (m.has("geo")) {
           try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.optString("geo")))); }
           catch (ActivityNotFoundException x) { say("Harita uygulaması yok"); }
         }
-        else if (m.has("gift") && !m.has("opened")) openGift(v, m);
+        else if (v.gift != null && !m.has("opened")) v.openGift();
         return true;
       }
       @Override public void onLongPress(MotionEvent e) { menu(v, i); }
@@ -1086,12 +1123,6 @@ public class MesajActivity extends Activity {
     if (overlay != null) close(); else super.onBackPressed();
   }
 
-  void hit(int x, int y, int w, int h, Runnable action) {
-    View v = new View(this);
-    v.setOnClickListener(z -> { close(); action.run(); });
-    at(overlay, v, x, y, w, h);
-  }
-
   void menu(Bubble v, int i) { panels.message(v, i, list.optJSONObject(i)); }
 
   @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -1099,6 +1130,17 @@ public class MesajActivity extends Activity {
     if (code == 7) { close(); backgroundPhoto(data.getData()); return; }
     if (code == 8) { gallery(); gallery.add(data); return; }
     if (code == 9) { arama.shareResult(data); return; }
+    if (code == 10) {
+      List<Uri> picked = new ArrayList<>();
+      if (data.getClipData() != null)
+        for (int i = 0; i < data.getClipData().getItemCount(); i++) picked.add(data.getClipData().getItemAt(i).getUri());
+      else if (data.getData() != null) picked.add(data.getData());
+      for (Uri uri : picked) {
+        String mime = getContentResolver().getType(uri);
+        sendPicked(uri, mime != null && mime.startsWith("video"));
+      }
+      return;
+    }
     if (code == 6) {
       try (InputStream in = getContentResolver().openInputStream(data.getData());
            OutputStream out = new FileOutputStream(new File(getFilesDir(), "music"))) {
@@ -1127,7 +1169,7 @@ public class MesajActivity extends Activity {
       if (code == 3 && Build.VERSION.SDK_INT < 29) {
         bm = (Bitmap) data.getExtras().get("data");
       } else if (Build.VERSION.SDK_INT >= 28) {
-        int side = code == 2 ? 320 : 1280;
+        int side = 1280;
         bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri), (d, info, src) -> {
           d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
           d.setTargetSampleSize(Math.max(1, Math.max(info.getSize().getWidth(), info.getSize().getHeight()) / side));
@@ -1137,14 +1179,7 @@ public class MesajActivity extends Activity {
         o.inSampleSize = 4;
         bm = BitmapFactory.decodeStream(getContentResolver().openInputStream(uri), null, o);
       }
-      if (code == 2) {
-        try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "stk_" + System.currentTimeMillis() + ".png"))) {
-          bm.compress(Bitmap.CompressFormat.PNG, 100, out);
-        }
-        stickers.setVisibility(View.GONE);
-        toggleStickers();
-        return;
-      }
+      if (code == 2) { stickers.setVisibility(View.GONE); new CikartmaYap(this, bm).open(); return; }
       File file = new File(getFilesDir(), System.currentTimeMillis() + ".jpg");
       try (FileOutputStream out = new FileOutputStream(file)) { bm.compress(Bitmap.CompressFormat.JPEG, 85, out); }
       push(new JSONObject().put("text", "").put("img", file.getPath()).put("ts", System.currentTimeMillis()));
@@ -1170,6 +1205,8 @@ public class MesajActivity extends Activity {
       film.release(); film = null;
     }
     if (cam != null) { cam.release(); cam = null; }
+    if (overlay != null && overlay.findFocus() != null)
+      ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(overlay.getWindowToken(), 0);
     if (overlay != null) {
       View old = overlay;
       overlay = null;
@@ -1198,121 +1235,7 @@ public class MesajActivity extends Activity {
     return m;
   }
 
-  void camera() {
-    if (!allowed(Manifest.permission.CAMERA, 3)) return;
-    close();
-    ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
-    int W = root.getWidth(), H = tall;
-    overlay = new FrameLayout(this);
-    overlay.setBackgroundColor(Color.BLACK);
-    overlay.setClickable(true);
-    slide(overlay, tall);
-    TextureView view = new TextureView(this);
-    at(overlay, view, (W - H * 3 / 4) / 2, 0, H * 3 / 4, H);
-    view.setScaleX(camId == 1 ? -1 : 1); // ön kamera aynalanmaz: görünen = gönderilen
-    final Paint look = new Paint();
-    look.setColorFilter(new ColorMatrixColorFilter(matrix()));
-    view.setLayerType(View.LAYER_TYPE_HARDWARE, look);
-    Camera.CameraInfo info = new Camera.CameraInfo();
-    Camera.getCameraInfo(camId, info);
-    view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-      public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
-        try {
-          cam = Camera.open(camId);
-          Camera.Parameters pr = cam.getParameters();
-          if (pr.getSupportedFocusModes().contains("continuous-picture")) pr.setFocusMode("continuous-picture");
-          pr.setRotation(info.orientation);
-          Camera.Size a = null, b = null;
-          for (Camera.Size z : pr.getSupportedPreviewSizes()) if (z.width * 3 == z.height * 4 && z.width <= 1600 && (a == null || z.width > a.width)) a = z;
-          for (Camera.Size z : pr.getSupportedPictureSizes()) if (z.width * 3 == z.height * 4 && z.width <= 4200 && (b == null || z.width > b.width)) b = z;
-          if (a != null) pr.setPreviewSize(a.width, a.height);
-          if (b != null) pr.setPictureSize(b.width, b.height);
-          cam.setParameters(pr);
-          cam.setDisplayOrientation(camId == 1 ? (360 - info.orientation) % 360 : info.orientation);
-          cam.setPreviewTexture(st);
-          cam.startPreview();
-        } catch (Exception e) { Toast.makeText(MesajActivity.this, "Kamera açılamadı", Toast.LENGTH_SHORT).show(); }
-      }
-      public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { }
-      public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
-      public void onSurfaceTextureUpdated(SurfaceTexture st) { }
-    });
-    at(overlay, image(R.drawable.m_camx), 0, 0, px(80), px(80));
-    View shade = new View(this);
-    shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xB0000000, 0xF0000000}));
-    at(overlay, shade, 0, H - px(250), W, px(250));
-    String[] icons2 = {"▦", "⟳"};
-    for (int i = 0; i < 2; i++) {
-      TextView t = label(icons2[i], 22, Color.WHITE, semi);
-      t.setGravity(Gravity.CENTER);
-      t.setBackground(pill(0x33FFFFFF, 99, 0x55FFFFFF));
-      at(overlay, t, i == 0 ? px(36) : W - px(84), H - px(138), px(48), px(48));
-    }
-    String[] names = {"Normal", "Pembe", "Yumuşak", "Canlı", "Sıcak", "Soğuk", "Siyah beyaz"};
-    LinearLayout row = new LinearLayout(this);
-    row.setPadding(px(14), 0, px(14), 0);
-    TextView[] chips = new TextView[names.length];
-    for (int i = 0; i < names.length; i++) {
-      int n = i;
-      chips[i] = label(names[i], 11, Color.WHITE, semi);
-      chips[i].setGravity(Gravity.CENTER);
-      swatch(chips[i], i, i == filter);
-      chips[i].setOnClickListener(z -> {
-        filter = n;
-        look.setColorFilter(new ColorMatrixColorFilter(matrix()));
-        view.setLayerPaint(look);
-        for (int j = 0; j < chips.length; j++) {
-          swatch(chips[j], j, j == n);
-        }
-      });
-      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(px(62), -2);
-      row.addView(chips[i], l);
-    }
-    HorizontalScrollView hs = new HorizontalScrollView(this);
-    hs.addView(row);
-    at(overlay, hs, 0, H - px(222), W, px(68));
-    hit(px(16), px(14), px(48), px(48), () -> { });
-    hit(px(36), H - px(138), px(48), px(48), this::pick);
-    hit(W - px(84), H - px(138), px(48), px(48), () -> { camId = 1 - camId; camera(); });
-    View shutter = tap(() -> {
-      if (cam == null) return;
-      if (videoMode) { film(); return; }
-      try {
-        cam.takePicture(null, null, (data, c) -> {
-          BitmapFactory.Options o = new BitmapFactory.Options();
-          o.inSampleSize = 2;
-          Bitmap raw = BitmapFactory.decodeByteArray(data, 0, data.length, o);
-          Matrix turn = new Matrix();
-          int exif = 1;
-          try { exif = new ExifInterface(new ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1); }
-          catch (IOException e) { }
-          turn.postRotate(exif == 6 ? 90 : exif == 3 ? 180 : exif == 8 ? 270 : 0);
-          Bitmap up = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), turn, true);
-          Bitmap done = Bitmap.createBitmap(up.getWidth(), up.getHeight(), Bitmap.Config.ARGB_8888);
-          new Canvas(done).drawBitmap(up, 0, 0, look);
-          close();
-          photo(done);
-        });
-      } catch (RuntimeException e) { }
-    });
-    GradientDrawable ring = pill(Color.WHITE, 99, 0);
-    ring.setStroke(px(6), 0xFFFF6FAE);
-    shutter.setBackground(ring);
-    at(overlay, shutter, W / 2 - px(46), H - px(160), px(92), px(92));
-    TextView[] modes = {label("Fotoğraf", 13, Color.WHITE, semi), label("Video", 13, Color.WHITE, semi)};
-    for (int i = 0; i < 2; i++) {
-      int n = i;
-      modes[i].setGravity(Gravity.CENTER);
-      modes[i].setBackground(pill((i == 1) == videoMode ? 0xFFEC4899 : 0xFF222222, 99, 0));
-      modes[i].setOnClickListener(z -> {
-        if (film != null) return;
-        videoMode = n == 1;
-        for (int j = 0; j < 2; j++) modes[j].setBackground(pill(j == n ? 0xFFEC4899 : 0xFF222222, 99, 0));
-      });
-      at(overlay, modes[i], px(i == 0 ? 109 : 201), H - px(54), px(90), px(34));
-    }
-    root.addView(overlay, -1, -1);
-  }
+  void camera() { new Kamera(this).open(); }
 
   Bitmap thumb(Uri uri) {
     try {
@@ -1339,82 +1262,12 @@ public class MesajActivity extends Activity {
     String[] need = Build.VERSION.SDK_INT >= 33 ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
         : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
     for (String n : need) if (checkSelfPermission(n) != PackageManager.PERMISSION_GRANTED) { requestPermissions(need, 2); return; }
-    close();
-    ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
-    ArrayList<Uri> all = new ArrayList<>();
-    Uri base = tab == 1 ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
-    Set<String> favs = new HashSet<>(getSharedPreferences("mesaj", 0).getStringSet("fav", new HashSet<>()));
-    if (tab == 2) for (String f : favs) all.add(Uri.parse(f));
-    else try (Cursor q = getContentResolver().query(base, new String[]{"_id"}, "_display_name LIKE ?",
-        new String[]{"%" + search + "%"}, "date_added DESC")) {
-      while (q != null && q.moveToNext()) all.add(ContentUris.withAppendedId(base, q.getLong(0)));
-    }
-    LinkedHashSet<Uri> chosen = new LinkedHashSet<>();
-    int W = root.getWidth(), off = tall - px(800);
-    overlay = new FrameLayout(this);
-    overlay.setBackgroundColor(0x61000000);
-    overlay.setClickable(true);
-    at(overlay, image(R.drawable.m_gal), 0, off, W, px(800));
-    slide(overlay, px(736));
-    TextView count = label("Seçilen: 0", 15, 0xFF7A1D4A, semi);
-    at(overlay, count, px(16), off + px(747), px(160), px(28));
-    GridView grid = new GridView(this);
-    grid.setNumColumns(3);
-    grid.setHorizontalSpacing(px(2));
-    grid.setVerticalSpacing(px(2));
-    int cell = (W - px(4)) / 3;
-    grid.setAdapter(new BaseAdapter() {
-      public int getCount() { return all.size(); }
-      public Object getItem(int i) { return all.get(i); }
-      public long getItemId(int i) { return i; }
-      public View getView(int i, View old, ViewGroup parent) {
-        ImageView v = old != null ? (ImageView) old : new ImageView(MesajActivity.this);
-        v.setLayoutParams(new AbsListView.LayoutParams(cell, cell));
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        Uri uri = all.get(i);
-        v.setTag(uri);
-        v.setImageBitmap(null);
-        v.setAlpha(chosen.contains(uri) ? .5f : 1f);
-        pool.execute(() -> {
-          Bitmap t = thumb(uri);
-          v.post(() -> { if (uri.equals(v.getTag())) v.setImageBitmap(t); });
-        });
-        return v;
-      }
-    });
-    grid.setOnItemClickListener((a, v, i, id) -> {
-      Uri uri = all.get(i);
-      if (!chosen.remove(uri)) chosen.add(uri);
-      v.setAlpha(chosen.contains(uri) ? .5f : 1f);
-      count.setText("Seçilen: " + chosen.size());
-    });
-    grid.setOnItemLongClickListener((a, v, i, id) -> {
-      String key = all.get(i).toString();
-      boolean added = !favs.remove(key);
-      if (added) favs.add(key);
-      getSharedPreferences("mesaj", 0).edit().putStringSet("fav", new HashSet<>(favs)).apply();
-      say(added ? "Favorilere eklendi" : "Favorilerden çıkarıldı");
-      return true;
-    });
-    at(overlay, grid, 0, off + px(200), W, px(516));
-    int[][] tabs = {{12, 104}, {144, 92}, {266, 114}};
-    for (int i = 0; i < 3; i++) {
-      int n = i;
-      hit(px(tabs[i][0]), off + px(149), px(tabs[i][1]), px(44), () -> { tab = n; pick(); });
-    }
-    View line = new View(this);
-    line.setBackgroundColor(0xFFD0307F);
-    at(overlay, line, px(tabs[tab][0] + 8), off + px(195), px(tabs[tab][1] - 16), px(3));
-    hit(px(350), off + px(90), px(42), px(44), () -> ask("Galeride ara", q -> { search = q; pick(); }));
-    hit(px(12), off + px(90), px(44), px(44), () -> { });
-    View go = tap(() -> {
-      close();
-      for (Uri uri : chosen) try {
-        if (uri.toString().contains("/video/")) copyVideo(uri); else photo(full(uri));
-      } catch (IOException e) { }
-    });
-    at(overlay, go, px(226), off + px(728), px(152), px(58));
-    root.addView(overlay, -1, -1);
+    new Secici(this).open();
+  }
+
+  void sendPicked(Uri uri, boolean video) {
+    if (video) { copyVideo(uri); return; }
+    try { photo(full(uri)); } catch (Exception e) { say("Fotoğraf açılamadı"); }
   }
 
   ToneGenerator tone;
@@ -1508,41 +1361,30 @@ public class MesajActivity extends Activity {
     arama.start(video);
   }
 
-  void film() {
-    if (film == null) {
-      if (!allowed(Manifest.permission.RECORD_AUDIO, 1)) return;
-      filmPath = new File(getFilesDir(), System.currentTimeMillis() + ".mp4").getPath();
-      try {
-        Camera.CameraInfo info = new Camera.CameraInfo();
-        Camera.getCameraInfo(camId, info);
-        cam.unlock();
-        film = new MediaRecorder();
-        film.setCamera(cam);
-        film.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
-        film.setVideoSource(MediaRecorder.VideoSource.CAMERA);
-        film.setProfile(CamcorderProfile.get(camId, CamcorderProfile.QUALITY_HIGH));
-        film.setOutputFile(filmPath);
-        film.setOrientationHint(info.orientation);
-        film.prepare();
-        film.start();
-        say("Kayıt başladı, durdurmak için tekrar bas");
-      } catch (Exception e) { say("Video kaydedilemedi"); close(); }
-    } else {
-      close();
-      sendVideo(filmPath);
-    }
-  }
+  void sendVideo(String path) { sendVideo(path, false); }
 
-  void sendVideo(String path) {
+  /** mirrored: ön kamerada aynalı çekildi; küçük resim ve oynatma da aynalı gösterilir. */
+  void sendVideo(String path, boolean mirrored) {
     try {
       MediaMetadataRetriever r = new MediaMetadataRetriever();
       r.setDataSource(path);
-      Bitmap frame = r.getFrameAtTime(0);
+      Bitmap frame = r.getFrameAtTime(500_000); // ilk kare çoğu kamerada gri/siyah olur
+      if (frame == null) frame = r.getFrameAtTime(0);
       r.release();
       String img = path + ".jpg";
-      try (FileOutputStream out = new FileOutputStream(img)) { frame.compress(Bitmap.CompressFormat.JPEG, 80, out); }
-      push(new JSONObject().put("text", "").put("img", img).put("vid", path).put("ts", System.currentTimeMillis()));
+      try (FileOutputStream out = new FileOutputStream(img)) {
+        (mirrored ? flip(frame) : frame).compress(Bitmap.CompressFormat.JPEG, 80, out);
+      }
+      JSONObject m = new JSONObject().put("text", "").put("img", img).put("vid", path).put("ts", System.currentTimeMillis());
+      if (mirrored) m.put("ayna", true);
+      push(m);
     } catch (Exception e) { say("Video gönderilemedi"); }
+  }
+
+  static Bitmap flip(Bitmap b) {
+    Matrix m = new Matrix();
+    m.setScale(-1, 1);
+    return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
   }
 
   void copyVideo(Uri uri) {
@@ -1554,36 +1396,26 @@ public class MesajActivity extends Activity {
     sendVideo(file.getPath());
   }
 
-  void watch(String path) {
-    screen(Color.BLACK);
-    VideoView v = new VideoView(this);
-    v.setVideoPath(path);
-    overlay.addView(v, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-    v.start();
-  }
-
-  static final String[] GIFTS = {"Pembe", "Kırmızı", "Mor", "Mavi", "Yeşil", "Gece", "Fiyonk", "Mavi Fiyonk", "Mor Fiyonk",
-      "Siyah Fiyonk", "Zarf", "Şeker", "Çikolata", "Puantiye"};
+  void watch(String path, boolean mirrored) { Goruntule.video(this, path, mirrored); }
 
   void gifts() {
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
     stickers.removeAllViews();
     LinearLayout card = card("Hediye kutusu seç, mesajın içine girsin");
     LinearLayout row = new LinearLayout(this);
-    for (int i = 0; i < GIFTS.length; i++) {
+    row.setPadding(px(8), 0, px(8), 0);
+    for (int i = 0; i < Hediye.ALL.length; i++) {
       int n = i;
       LinearLayout cell = new LinearLayout(this);
       cell.setOrientation(LinearLayout.VERTICAL);
-      ImageView v = new ImageView(this);
-      v.setImageBitmap(giftBox(i));
-      cell.addView(v, px(84), px(58));
-      TextView name = label(GIFTS[i], 12, ui.fg, medium);
+      cell.addView(new Hediye.Art(this, u, i), px(82), px(66));
+      TextView name = label(Hediye.ALL[i][0], 12, ui.fg, medium);
       name.setGravity(Gravity.CENTER);
       name.setSingleLine(true);
-      cell.addView(name, px(84), -2);
+      cell.addView(name, px(82), -2);
       cell.setOnClickListener(z -> {
         String t = input.getText().toString().trim();
-        if (t.isEmpty()) return;
+        if (t.isEmpty()) { say("Önce mesajını yaz, sonra kutuyu seç"); return; }
         stickers.setVisibility(View.GONE);
         input.setText("");
         try { push(new JSONObject().put("text", t).put("gift", n).put("ts", System.currentTimeMillis())); }
@@ -1600,28 +1432,6 @@ public class MesajActivity extends Activity {
     at(stickers, card, px(9), px(30), px(342), px(145));
     stickers.setVisibility(View.VISIBLE);
     ui.enter(card, 0, 12, .97f, 250, 0);
-  }
-
-  void openGift(View v, JSONObject m) {
-    v.setPivotX(v.getWidth() / 2f); v.setPivotY(v.getHeight());
-    ObjectAnimator shake = ObjectAnimator.ofFloat(v, "rotation", 0, -14, 12, -10, 8, 0);
-    shake.setDuration(800);
-    shake.addListener(new AnimatorListenerAdapter() {
-      @Override public void onAnimationEnd(Animator a) {
-        v.animate().scaleX(1.4f).scaleY(1.4f).alpha(0).setDuration(220).withEndAction(() -> {
-          try { m.put("opened", true); } catch (JSONException x) { }
-          save(); render();
-        }).start();
-      }
-    });
-    shake.start();
-  }
-
-  Bitmap giftBox(int n) {
-    BitmapFactory.Options o = new BitmapFactory.Options();
-    o.inScaled = false;
-    n = Math.floorMod(n, GIFTS.length); // A3A'daki fazladan kutular en yakın görselle gösterilir
-    return BitmapFactory.decodeResource(getResources(), getResources().getIdentifier("m_g" + n, "drawable", getPackageName()), o);
   }
 
   int tema, tall;
@@ -1658,11 +1468,11 @@ public class MesajActivity extends Activity {
     screen(0x61000000);
     ScrollView sc = new ScrollView(this);
     sc.setClickable(true);
-    sc.setBackground(pill(0xFFFFE4F0, 28, 0xFFF6A6C8));
+    sc.setBackground(pill(ui.soft(.3f), 28, ui.line));
     LinearLayout col = new LinearLayout(this);
     col.setOrientation(LinearLayout.VERTICAL);
     col.setPadding(px(14), px(16), px(14), px(20));
-    TextView t = label(title, 22, 0xFF7A1D4A, font(800));
+    TextView t = label(title, 22, ui.fg, font(800));
     t.setGravity(Gravity.CENTER);
     col.addView(t, -1, -2);
     sc.addView(col);
@@ -1672,71 +1482,13 @@ public class MesajActivity extends Activity {
     return col;
   }
 
-  void themes() {
-    LinearLayout col = panel("");
-    col.setPadding(0, 0, 0, px(24));
-    col.removeAllViews();
-    col.addView(image(R.drawable.m_th_head), -1, px(177));
-    LinearLayout classic = new LinearLayout(this), night = new LinearLayout(this);
-    classic.setPadding(px(8), 0, px(8), 0);
-    night.setPadding(px(8), 0, px(8), 0);
-    LinearLayout column = null;
-    for (String id : lines("order.txt")) {
-      int n = Arrays.asList(ID).indexOf(id);
-      boolean dark = id.startsWith("w") && id.length() < 4;
-      ImageView v = new ImageView(this);
-      v.setImageResource(getResources().getIdentifier("m_k_" + id, "drawable", getPackageName()));
-      v.setScaleType(ImageView.ScaleType.FIT_XY);
-      if (n == tema) {
-        GradientDrawable edge = pill(0, 20, 0);
-        edge.setStroke(px(3), 0xFFEE5C9C);
-        v.setForeground(edge);
-      }
-      v.setOnClickListener(z -> {
-        getSharedPreferences("mesaj", 0).edit().putInt("tema", n).apply();
-        try { sync.write("room/skin", new JSONObject().put("name", ID[n]).put("by", sync.id).put("ts", System.currentTimeMillis())); }
-        catch (JSONException e) { }
-        recreate();
-      });
-      LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(px(dark ? 109 : 131), px(dark ? 181 : 124));
-      l.setMargins(px(7), px(5), px(7), px(5));
-      if (dark) night.addView(v, l);
-      else {
-        if (column == null || column.getChildCount() == 2) {
-          column = new LinearLayout(this);
-          column.setOrientation(LinearLayout.VERTICAL);
-          classic.addView(column);
-        }
-        column.addView(v, l);
-      }
-    }
-    for (LinearLayout row : new LinearLayout[]{classic, night}) {
-      if (row == night) col.addView(image(R.drawable.m_th_night), -1, px(36));
-      HorizontalScrollView h = new HorizontalScrollView(this);
-      h.setHorizontalScrollBarEnabled(false);
-      h.addView(row);
-      col.addView(h);
-    }
-    themeButtons(col);
-  }
-
-  private void themeButtons(LinearLayout col) {
-    TextView pick = ui.primary("🖼️ Arka plan fotoğrafı seç");
-    pick.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 7));
-    col.addView(pick, Ui.lp(-1, px(54), px(16), px(16), px(16), 0));
-    if (new File(getFilesDir(), "arka.jpg").exists()) {
-      TextView remove = ui.center("Fotoğrafı kaldır", 14, ui.accent, ui.bold);
-      remove.setPadding(0, px(14), 0, px(4));
-      remove.setOnClickListener(v -> { close(); backgroundPhoto(null); });
-      col.addView(remove, -1, -2);
-    }
-  }
+  void themes() { new Temalar(this).open(false); }
 
   void picker(int index) {
     LinearLayout col = panel("Tepki emojileri");
     for (String line : lines("emoji.txt")) {
       String[] a = line.split("\t");
-      TextView t = label(a[0], 13, 0xFFEE5C9C, semi);
+      TextView t = label(a[0], 13, ui.accent, semi);
       t.setPadding(px(4), px(12), 0, px(6));
       col.addView(t);
       GridLayout grid = new GridLayout(this);
@@ -1803,8 +1555,6 @@ public class MesajActivity extends Activity {
     });
   }
 
-  void keep(int x, int y, int w, int h, Runnable r) { at(overlay, tap(r), x, y, w, h); }
-
   void profile() { panels.profile(); }
 
   void send(JSONObject m) {
@@ -1847,49 +1597,30 @@ public class MesajActivity extends Activity {
     catch (JSONException e) { }
   }
 
-  void find() {
-    screen(Color.BLACK);
-    slide(overlay, tall);
-    overlay.setOnClickListener(null);
-    int W = root.getWidth();
-    at(overlay, image(R.drawable.m_find), 0, 0, W, px(800));
-    EditText field = new EditText(this);
-    field.setHint("🔍  Mesajlarda ara");
-    field.setSingleLine(true);
-    field.setTextSize(0, 15 * u);
-    field.setTextColor(0xFF7A1D4A);
-    field.setPadding(px(16), 0, px(16), 0);
-    field.setBackground(pill(0xFFFFE4F0, 23, 0xFFF6A6C8));
-    at(overlay, field, px(12), px(12), px(332), px(46));
-    LinearLayout found = new LinearLayout(this);
-    found.setOrientation(LinearLayout.VERTICAL);
-    ScrollView sc = new ScrollView(this);
-    sc.addView(found);
-    at(overlay, sc, px(12), px(72), px(368), px(420));
-    keep(px(344), px(12), px(44), px(46), this::close);
-    field.addTextChangedListener(new TextWatcher() {
-      public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
-      public void onTextChanged(CharSequence s, int a, int c, int d) {}
-      public void afterTextChanged(Editable s) {
-        found.removeAllViews();
-        String q = s.toString().toLowerCase(new Locale("tr"));
-        for (int i = 0; !q.isEmpty() && i < list.length(); i++) {
-          String t = list.optJSONObject(i).optString("text");
-          if (!t.toLowerCase(new Locale("tr")).contains(q)) continue;
-          TextView r = label(t, 15, 0xFF7A1D4A, medium);
-          r.setPadding(px(14), px(12), px(14), px(12));
-          r.setBackground(pill(0xFFFFE4F0, 16, 0xFFF6A6C8));
-          final int index = i;
-          r.setOnClickListener(z -> {
-            close();
-            int child = 0;
-            for (int b = 0; b < feed.getChildCount(); b++)
-              if (feed.getChildAt(b) instanceof Bubble && child++ == index) scroll.smoothScrollTo(0, feed.getChildAt(b).getTop());
-          });
-          found.addView(r);
-        }
-      }
-    });
+  void find() { new MesajAra(this).open(); }
+
+  /** Listedeki mesaja kaydırır ve bir an parlatır. */
+  void jump(int index) {
+    int child = 0;
+    for (int b = 0; b < feed.getChildCount(); b++) {
+      View v = feed.getChildAt(b);
+      if (!(v instanceof Bubble) || child++ != index) continue;
+      handler.postDelayed(() -> {
+        scroll.smoothScrollTo(0, Math.max(0, v.getTop() - scroll.getHeight() / 3));
+        v.setPivotX(v.getWidth() / 2f);
+        v.setPivotY(v.getHeight() / 2f);
+        ValueAnimator flash = ValueAnimator.ofFloat(0, 1, 0, 1, 0);
+        flash.setStartDelay(250);
+        flash.setDuration(1100);
+        flash.addUpdateListener(an -> {
+          float q = (float) an.getAnimatedValue();
+          v.setScaleX(1 + .1f * q);
+          v.setScaleY(1 + .1f * q);
+        });
+        flash.start();
+      }, 220);
+      return;
+    }
   }
 
   MediaPlayer song;
@@ -1932,11 +1663,12 @@ public class MesajActivity extends Activity {
     StaticLayout layout;
     Bitmap photo, sticker;
     final JSONObject msg;
+    Hediye gift;
+    private ValueAnimator idle;
 
     Bubble(Context c, JSONObject m, boolean first) {
       super(c);
       msg = m;
-      if (m.has("gift") && !m.has("opened")) sticker = giftBox(m.optInt("gift"));
       if (m.has("stk")) sticker = BitmapFactory.decodeFile(m.optString("stk"));
       text = m.optString("text");
       time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
@@ -1946,11 +1678,50 @@ public class MesajActivity extends Activity {
       if (m.has("img")) photo = BitmapFactory.decodeFile(m.optString("img"));
       tp.setTypeface(medium); tp.setTextSize(16.5f * u); tp.setColor(Color.WHITE);
       setContentDescription(text + " " + time);
+      if (m.has("gift")) {
+        gift = new Hediye(u, m.optInt("gift"), text, !m.optBoolean("gelen"), semi, SURF[tema], ui.fg);
+        if (m.has("opened")) gift.t = Hediye.DONE;
+        else setContentDescription("Hediye kutusu, açmak için dokun " + time);
+      }
     }
 
     int extra() { return emoji.isEmpty() ? 0 : px(12); }
 
+    /** Kapalı kutu sallanır ve parlar. */
+    @Override protected void onAttachedToWindow() {
+      super.onAttachedToWindow();
+      if (gift == null || gift.t >= 0) return;
+      idle = ValueAnimator.ofFloat(0, 1);
+      idle.setDuration(1000);
+      idle.setRepeatCount(ValueAnimator.INFINITE);
+      idle.addUpdateListener(a -> invalidate());
+      idle.start();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+      if (idle != null) idle.cancel();
+      super.onDetachedFromWindow();
+    }
+
+    void openGift() {
+      if (gift.t >= 0) return;
+      try { msg.put("opened", true); } catch (JSONException e) { }
+      save();
+      if (idle != null) idle.cancel();
+      performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+      ValueAnimator run = ValueAnimator.ofFloat(0, Hediye.DONE);
+      run.setDuration((long) (Hediye.DONE * 1000));
+      run.setInterpolator(new android.view.animation.LinearInterpolator());
+      run.addUpdateListener(a -> {
+        gift.t = (float) a.getAnimatedValue();
+        requestLayout();
+        invalidate();
+      });
+      run.start();
+    }
+
     @Override protected void onMeasure(int ws, int hs) {
+      if (gift != null) { setMeasuredDimension((int) Math.ceil(gift.width()), (int) Math.ceil(gift.height()) + extra()); return; }
       if (msg.has("voice")) { setMeasuredDimension(px(259), px(68) + extra()); return; }
       if (msg.has("call")) { setMeasuredDimension(px(250), px(68) + extra()); return; }
       if (sticker != null) { setMeasuredDimension(px(136), px(136) + extra()); return; }
@@ -1976,8 +1747,14 @@ public class MesajActivity extends Activity {
     @Override protected void onDraw(Canvas c) {
       float w = getWidth(), h = getHeight() - extra(), big = 21 * u, small = 6 * u;
       float tr = first ? big : small, br = isLast ? big : small;
+      if (gift != null) {
+        gift.draw(c);
+        chip(c, w, h);
+        return;
+      }
       if (sticker != null) {
         float k = Math.min(128 * u / sticker.getWidth(), 128 * u / sticker.getHeight());
+        p.setColor(Color.BLACK); // tam opak
         c.drawBitmap(sticker, null, new RectF(w - 4 * u - sticker.getWidth() * k, 4 * u, w - 4 * u, 4 * u + sticker.getHeight() * k), p);
         chip(c, w, h);
         return;
@@ -1990,7 +1767,7 @@ public class MesajActivity extends Activity {
       for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shape, p); }
       c.restore();
       boolean in = msg.optBoolean("gelen");
-      p.setStyle(Paint.Style.FILL); p.setColor(in ? SURF[tema] : MINE[tema]); c.drawPath(shape, p);
+      p.setStyle(Paint.Style.FILL); p.setColor(MINE[tema]); c.drawPath(shape, p); // iki taraf da aynı okunaklı renkte
       c.save(); c.clipPath(shape); c.translate(0, u);
       p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0xB3FFFFFF); c.drawPath(shape, p);
       c.restore();
@@ -2023,7 +1800,7 @@ public class MesajActivity extends Activity {
         Drawable icon = ui.icon(call.optBoolean("video") ? Ui.I_CAM : Ui.I_CALL, ok ? 0xFF1FAF64 : status.equals("busy") ? 0xFFD98500 : 0xFFE5383B, 20);
         icon.setBounds(px(20), px(20), px(40), px(40));
         icon.draw(c);
-        p.setStyle(Paint.Style.FILL); p.setColor(in ? TYPE[tema] : Color.WHITE); p.setTypeface(ui.bold); p.setTextSize(13.5f * u);
+        p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE); p.setTypeface(ui.bold); p.setTextSize(13.5f * u);
         c.drawText(callLabel(call), 57 * u, 26 * u, p);
         long d = call.optLong("dur");
         p.setTypeface(medium); p.setTextSize(11.5f * u);
@@ -2036,6 +1813,7 @@ public class MesajActivity extends Activity {
         float cw = dst.width() / s, ch = dst.height() / s;
         int sx = (int) ((photo.getWidth() - cw) / 2), sy = (int) ((photo.getHeight() - ch) / 2);
         c.save(); c.clipPath(clip);
+        p.setColor(Color.BLACK); // önceki çerçeve boyasının saydamlığı fotoğrafa geçmesin
         c.drawBitmap(photo, new Rect(sx, sy, sx + (int) cw, sy + (int) ch), dst, p);
         c.restore();
         if (msg.has("vid")) {
@@ -2061,11 +1839,11 @@ public class MesajActivity extends Activity {
           c.drawText(cut, 27 * u, y + 33 * u, q);
           y += 47 * u;
         }
-        tp.setColor(in ? TYPE[tema] : Color.WHITE);
+        tp.setColor(Color.WHITE);
         c.save(); c.translate(16 * u, y); layout.draw(c); c.restore();
       }
       float mid = layout != null ? h - 18 * u : h - 14 * u;
-      p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int) (217 * metaT), 255, 255, 255)); if (in) p.setColor(0xFFB0507E); p.setTypeface(medium); p.setTextSize(11.5f * u);
+      p.setStyle(Paint.Style.FILL); p.setColor(Color.argb((int) (217 * metaT), 255, 255, 255)); p.setTypeface(medium); p.setTextSize(11.5f * u);
       p.setTextAlign(Paint.Align.RIGHT);
       c.drawText(time, w - 37 * u, mid + (8 - 4 * metaT) * u, p);
       p.setTextAlign(Paint.Align.LEFT);

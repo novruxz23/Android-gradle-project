@@ -1,0 +1,332 @@
+package com.fisilti.app2;
+
+import android.Manifest;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.Camera;
+import android.media.CamcorderProfile;
+import android.media.ExifInterface;
+import android.media.MediaRecorder;
+import android.view.*;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.*;
+import java.io.*;
+
+/**
+ * Kamera ekranı. Ön kamerada görüntü "aynadaki gibi"dir: önizlemede, fotoğrafta ve videoda aynı.
+ * Sağ üstteki düğmeyle kapatılabilir.
+ */
+final class Kamera {
+  private static final String[] NAMES = {"Normal", "Pembe", "Yumuşak", "Canlı", "Sıcak", "Soğuk", "Siyah beyaz"};
+
+  private final MesajActivity a;
+  private final Ui ui;
+  private TextureView view;
+  private SurfaceTexture surface;
+  private final Paint look = new Paint();
+  private Camera.CameraInfo info = new Camera.CameraInfo();
+  private FrameLayout page;
+  private Shutter shutter;
+  private View veil, highlight;
+  private TextView banner, clock, mirrorButton, gallery, flip;
+  private HorizontalScrollView filters;
+  private final TextView[] modes = new TextView[2];
+  private long started;
+
+  Kamera(MesajActivity a) { this.a = a; ui = a.ui; }
+
+  private int px(float v) { return ui.px(v); }
+
+  private boolean mirror() { return a.getSharedPreferences("mesaj", 0).getBoolean("ayna", true); }
+
+  private boolean mirrored() { return a.camId == 1 && mirror(); }
+
+  void open() {
+    if (!a.allowed(Manifest.permission.CAMERA, 3)) return;
+    a.close();
+    ((InputMethodManager) a.getSystemService(MesajActivity.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(a.input.getWindowToken(), 0);
+    int W = a.root.getWidth(), H = a.tall;
+    page = new FrameLayout(a);
+    a.overlay = page;
+    page.setBackgroundColor(Color.BLACK);
+    page.setClickable(true);
+    a.slide(page, H);
+    view = new TextureView(a);
+    a.at(page, view, (W - H * 3 / 4) / 2, 0, H * 3 / 4, H);
+    apply();
+    view.setLayerType(View.LAYER_TYPE_HARDWARE, look);
+    view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+      public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) { surface = st; start(); }
+      public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { }
+      public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
+      public void onSurfaceTextureUpdated(SurfaceTexture st) { }
+    });
+
+    veil = new View(a);
+    veil.setBackgroundColor(Color.BLACK);
+    veil.setAlpha(0);
+    page.addView(veil, -1, -1);
+    View shade = new View(a);
+    shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xB0000000, 0xF0000000}));
+    a.at(page, shade, 0, H - px(250), W, px(250));
+
+    banner = ui.center("", 26, Color.WHITE, ui.black);
+    banner.setShadowLayer(12, 0, 2, 0xAA000000);
+    banner.setAlpha(0);
+    page.addView(banner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+    TextView x = button("✕", 20);
+    x.setOnClickListener(v -> a.close());
+    a.at(page, x, px(14), px(14), px(46), px(46));
+    mirrorButton = button("", 13);
+    mirrorButton.setOnClickListener(v -> {
+      a.getSharedPreferences("mesaj", 0).edit().putBoolean("ayna", !mirror()).apply();
+      apply();
+      mirrorButton.animate().rotationYBy(360).setDuration(400).start();
+    });
+    a.at(page, mirrorButton, W - px(130), px(14), px(116), px(46));
+    clock = ui.center("", 14, Color.WHITE, ui.bold);
+    clock.setBackground(ui.pill(0xFFE5383B, 99, 0));
+    clock.setVisibility(View.GONE);
+    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(px(84), px(34), Gravity.CENTER_HORIZONTAL);
+    cl.topMargin = px(20);
+    page.addView(clock, cl);
+
+    LinearLayout row = new LinearLayout(a);
+    row.setPadding(px(14), 0, px(14), 0);
+    TextView[] chips = new TextView[NAMES.length];
+    for (int i = 0; i < NAMES.length; i++) {
+      int n = i;
+      chips[i] = ui.center(NAMES[i], 11, Color.WHITE, ui.semi);
+      a.swatch(chips[i], i, i == a.filter);
+      chips[i].setOnClickListener(z -> {
+        a.filter = n;
+        tint();
+        for (int j = 0; j < chips.length; j++) a.swatch(chips[j], j, j == n);
+      });
+      row.addView(chips[i], new LinearLayout.LayoutParams(px(62), -2));
+    }
+    filters = new HorizontalScrollView(a);
+    filters.setHorizontalScrollBarEnabled(false);
+    filters.addView(row);
+    a.at(page, filters, 0, H - px(228), W, px(68));
+
+    gallery = button("▦", 22);
+    gallery.setOnClickListener(v -> { a.close(); a.pick(); });
+    a.at(page, gallery, px(36), H - px(138), px(48), px(48));
+    flip = button("⟳", 22);
+    flip.setOnClickListener(v -> turnAround());
+    a.at(page, flip, W - px(84), H - px(138), px(48), px(48));
+    shutter = new Shutter();
+    shutter.setContentDescription("Çek");
+    shutter.setOnClickListener(v -> shoot());
+    a.at(page, shutter, W / 2 - px(46), H - px(160), px(92), px(92));
+
+    highlight = new View(a);
+    highlight.setBackground(ui.pill(0xFFEC4899, 99, 0));
+    View track = new View(a);
+    track.setBackground(ui.pill(0xFF222222, 99, 0));
+    a.at(page, track, W / 2 - px(96), H - px(56), px(192), px(38));
+    a.at(page, highlight, W / 2 - px(93), H - px(53), px(90), px(32));
+    for (int i = 0; i < 2; i++) {
+      int n = i;
+      modes[i] = ui.center(i == 0 ? "Fotoğraf" : "Video", 13, Color.WHITE, ui.bold);
+      modes[i].setOnClickListener(v -> mode(n == 1, true));
+      a.at(page, modes[i], W / 2 - px(93) + i * px(96), H - px(53), px(90), px(32));
+    }
+    mode(a.videoMode, false);
+    a.root.addView(page, -1, -1);
+  }
+
+  private TextView button(String s, float size) {
+    TextView t = ui.center(s, size, Color.WHITE, ui.bold);
+    t.setBackground(ui.pill(0x55000000, 99, 0x66FFFFFF));
+    Ui.press(t);
+    return t;
+  }
+
+  private void apply() {
+    // ön kameranın önizlemesi zaten aynalıdır; "Ayna" kapalıysa geri çevrilir
+    view.setScaleX(a.camId == 1 && !mirror() ? -1 : 1);
+    if (mirrorButton != null) {
+      mirrorButton.setVisibility(a.camId == 1 ? View.VISIBLE : View.GONE);
+      mirrorButton.setText(mirror() ? "🪞 Ayna açık" : "🪞 Ayna kapalı");
+    }
+  }
+
+  private void tint() {
+    Paint p = new Paint();
+    if (!a.videoMode) p.setColorFilter(new ColorMatrixColorFilter(a.matrix()));
+    look.set(p);
+    view.setLayerPaint(look);
+  }
+
+  /** Fotoğraf <-> Video: kayan seçici, şekil değiştiren deklanşör, kısa bir göz kırpma ve büyük yazı. */
+  private void mode(boolean video, boolean animate) {
+    if (a.film != null || animate && video == a.videoMode) return;
+    a.videoMode = video;
+    tint();
+    float x = video ? px(96) : 0, y = video ? px(24) : 0;
+    modes[0].setAlpha(video ? .65f : 1);
+    modes[1].setAlpha(video ? 1 : .65f);
+    if (!animate) {
+      highlight.setTranslationX(x);
+      filters.setTranslationY(y);
+      filters.setAlpha(video ? 0 : 1);
+      filters.setVisibility(video ? View.INVISIBLE : View.VISIBLE);
+      shutter.video = video ? 1 : 0;
+      return;
+    }
+    highlight.animate().translationX(x).setDuration(320).setInterpolator(Ui.spring()).start();
+    filters.setVisibility(View.VISIBLE);
+    filters.animate().translationY(y).alpha(video ? 0 : 1).setDuration(260)
+        .withEndAction(() -> filters.setVisibility(a.videoMode ? View.INVISIBLE : View.VISIBLE)).start();
+    shutter.to(video ? 1 : 0);
+    veil.setAlpha(.75f);
+    veil.animate().alpha(0).setDuration(420).start();
+    view.animate().cancel();
+    float sx = a.camId == 1 && !mirror() ? -1 : 1;
+    view.setScaleY(1.12f);
+    view.setScaleX(sx * 1.12f);
+    view.animate().scaleX(sx).scaleY(1).setDuration(420).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    banner.setText(video ? "🎥 Video" : "📷 Fotoğraf");
+    banner.animate().cancel();
+    banner.setAlpha(0);
+    banner.setScaleX(.5f);
+    banner.setScaleY(.5f);
+    banner.animate().alpha(1).scaleX(1).scaleY(1).setStartDelay(0).setDuration(260).setInterpolator(Ui.spring())
+        .withEndAction(() -> banner.animate().alpha(0).setStartDelay(350).setDuration(250).start()).start();
+  }
+
+  private void start() {
+    try {
+      Camera.getCameraInfo(a.camId, info);
+      a.cam = Camera.open(a.camId);
+      Camera.Parameters pr = a.cam.getParameters();
+      if (pr.getSupportedFocusModes().contains("continuous-picture")) pr.setFocusMode("continuous-picture");
+      pr.setRotation(info.orientation);
+      Camera.Size s = null, b = null;
+      for (Camera.Size z : pr.getSupportedPreviewSizes()) if (z.width * 3 == z.height * 4 && z.width <= 1600 && (s == null || z.width > s.width)) s = z;
+      for (Camera.Size z : pr.getSupportedPictureSizes()) if (z.width * 3 == z.height * 4 && z.width <= 4200 && (b == null || z.width > b.width)) b = z;
+      if (s != null) pr.setPreviewSize(s.width, s.height);
+      if (b != null) pr.setPictureSize(b.width, b.height);
+      a.cam.setParameters(pr);
+      a.cam.setDisplayOrientation(a.camId == 1 ? (360 - info.orientation) % 360 : info.orientation);
+      a.cam.setPreviewTexture(surface);
+      a.cam.startPreview();
+    } catch (Exception e) { a.say("Kamera açılamadı"); }
+  }
+
+  private void turnAround() {
+    if (a.film != null || surface == null || Camera.getNumberOfCameras() < 2) return;
+    flip.animate().rotationBy(180).setDuration(350).start();
+    veil.animate().alpha(1).setDuration(140).withEndAction(() -> {
+      if (a.overlay != page) return;
+      if (a.cam != null) { a.cam.release(); a.cam = null; }
+      a.camId = 1 - a.camId;
+      apply();
+      start();
+      veil.animate().alpha(0).setDuration(300).start();
+    }).start();
+  }
+
+  private void shoot() {
+    if (a.cam == null) return;
+    if (a.videoMode) { film(); return; }
+    boolean flipPhoto = mirrored();
+    try {
+      a.cam.takePicture(null, null, (data, c) -> {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inSampleSize = 2;
+        Bitmap raw = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        Matrix m = new Matrix();
+        int exif = 1;
+        try { exif = new ExifInterface(new ByteArrayInputStream(data)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1); }
+        catch (IOException e) { }
+        m.postRotate(exif == 6 ? 90 : exif == 3 ? 180 : exif == 8 ? 270 : 0);
+        if (flipPhoto) m.postScale(-1, 1);
+        Bitmap up = Bitmap.createBitmap(raw, 0, 0, raw.getWidth(), raw.getHeight(), m, true);
+        Bitmap done = Bitmap.createBitmap(up.getWidth(), up.getHeight(), Bitmap.Config.ARGB_8888);
+        new Canvas(done).drawBitmap(up, 0, 0, look);
+        a.close();
+        a.photo(done);
+      });
+    } catch (RuntimeException e) { }
+  }
+
+  private void film() {
+    if (a.film == null) {
+      if (!a.allowed(Manifest.permission.RECORD_AUDIO, 1)) return;
+      a.filmPath = new File(a.getFilesDir(), System.currentTimeMillis() + ".mp4").getPath();
+      try {
+        a.cam.unlock();
+        a.film = new MediaRecorder();
+        a.film.setCamera(a.cam);
+        a.film.setAudioSource(MediaRecorder.AudioSource.CAMCORDER);
+        a.film.setVideoSource(MediaRecorder.VideoSource.CAMERA);
+        a.film.setProfile(CamcorderProfile.get(a.camId, CamcorderProfile.hasProfile(a.camId, CamcorderProfile.QUALITY_720P)
+            ? CamcorderProfile.QUALITY_720P : CamcorderProfile.QUALITY_HIGH));
+        a.film.setOutputFile(a.filmPath);
+        a.film.setOrientationHint(info.orientation);
+        a.film.prepare();
+        a.film.start();
+      } catch (Exception e) { a.say("Video kaydedilemedi"); a.close(); return; }
+      shutter.record(true);
+      gallery.setVisibility(View.INVISIBLE);
+      flip.setVisibility(View.INVISIBLE);
+      mirrorButton.setVisibility(View.GONE);
+      started = System.currentTimeMillis();
+      clock.setVisibility(View.VISIBLE);
+      ui.enter(clock, 0, -20, .7f, 300, 0);
+      MediaRecorder mine = a.film;
+      Runnable tick = new Runnable() {
+        @Override public void run() {
+          if (a.film != mine) return;
+          long s = (System.currentTimeMillis() - started) / 1000;
+          clock.setText(String.format(java.util.Locale.US, "● %d:%02d", s / 60, s % 60));
+          if (s >= 90) film(); else clock.postDelayed(this, 250);
+        }
+      };
+      tick.run();
+    } else {
+      boolean flipVideo = mirrored();
+      a.close();
+      a.sendVideo(a.filmPath, flipVideo);
+    }
+  }
+
+  /** Beyaz daire (fotoğraf) <-> kırmızı nokta (video) <-> kare (kayıtta). */
+  private final class Shutter extends View {
+    float video, square;
+    private final Paint p = new Paint(1);
+
+    Shutter() { super(a); Ui.press(this); }
+
+    void to(float target) {
+      android.animation.ValueAnimator v = android.animation.ValueAnimator.ofFloat(video, target);
+      v.setDuration(320);
+      v.addUpdateListener(an -> { video = (float) an.getAnimatedValue(); invalidate(); });
+      v.start();
+    }
+
+    void record(boolean on) {
+      android.animation.ValueAnimator v = android.animation.ValueAnimator.ofFloat(square, on ? 1 : 0);
+      v.setDuration(250);
+      v.addUpdateListener(an -> { square = (float) an.getAnimatedValue(); invalidate(); });
+      v.start();
+    }
+
+    @Override protected void onDraw(Canvas c) {
+      float u = ui.u, m = getWidth() / 2f;
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(6 * u);
+      p.setColor(Ui.mix(0xFFFF6FAE, Color.WHITE, video));
+      c.drawCircle(m, m, m - 3 * u, p);
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(Ui.mix(Color.WHITE, 0xFFE5383B, video));
+      float r = (40 - 9 * video) * u * (1 - square) + 19 * u * square;
+      float round = r * (1 - square) + 7 * u * square;
+      c.drawRoundRect(new RectF(m - r, m - r, m + r, m + r), round, round, p);
+    }
+  }
+}

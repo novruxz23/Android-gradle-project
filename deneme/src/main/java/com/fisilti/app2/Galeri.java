@@ -56,7 +56,7 @@ final class Galeri {
   FrameLayout open() {
     view = new FrameLayout(a);
     view.setClickable(true);
-    view.setBackground(ui.grad(0, Ui.mix(ui.surf, Color.WHITE, .2f), Ui.mix(ui.surf, ui.accent, .2f)));
+    view.setBackground(ui.grad(0, ui.soft(.2f), Ui.mix(ui.surf, ui.accent, .2f)));
     LinearLayout col = new LinearLayout(a);
     col.setOrientation(LinearLayout.VERTICAL);
     LinearLayout head = new LinearLayout(a);

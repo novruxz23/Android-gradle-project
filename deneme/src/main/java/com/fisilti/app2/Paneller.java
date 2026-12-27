@@ -27,7 +27,7 @@ final class Paneller {
 
   private int px(float v) { return ui.px(v); }
 
-  private int soft(float t) { return Ui.mix(ui.surf, Color.WHITE, t); }
+  private int soft(float t) { return ui.soft(t); }
 
   private GradientDrawable card(float radius) {
     GradientDrawable g = ui.grad(radius, soft(.45f), Ui.mix(ui.surf, ui.accent, .06f));
@@ -59,6 +59,11 @@ final class Paneller {
     String[] icons = {Ui.I_GALLERY, Ui.I_PHONE, Ui.I_ALARM, Ui.I_SEARCH, Ui.I_USER, Ui.I_FOLDER, Ui.I_FRAME, Ui.I_BRUSH, Ui.I_HEART};
     String[] names = {"Galeri", "Tel Bilgi", "Alarm", "Mesajlarda ara", "Profilim", "Gönderilen dosyalar", "Çerçeveler", "Tema", "Tepki emojileri"};
     Runnable[] act = {a::gallery, this::phone, a::alarm, a::find, this::profile, this::files, this::frames, a::themes, this::emojis};
+    if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) {
+      icons = java.util.Arrays.copyOf(icons, icons.length + 1); icons[icons.length - 1] = Ui.I_HEART;
+      names = java.util.Arrays.copyOf(names, names.length + 1); names[names.length - 1] = "Sevgilinle eşleş";
+      act = java.util.Arrays.copyOf(act, act.length + 1); act[act.length - 1] = a::openPairing;
+    }
     for (int i = 0; i < names.length; i++) {
       Runnable r = act[i];
       LinearLayout row = new LinearLayout(a);
@@ -205,7 +210,9 @@ final class Paneller {
   }
 
   /* ---- alt sayfa iskeleti ---- */
-  LinearLayout sheet() {
+  LinearLayout sheet() { return sheet(true); }
+
+  LinearLayout sheet(boolean animate) {
     a.screen(0x8C4A1030);
     keyboardAway();
     ScrollView sc = new ScrollView(a);
@@ -228,7 +235,7 @@ final class Paneller {
     l.topMargin = px(70);
     a.overlay.addView(sc, l);
     a.blur(true);
-    Ui.ready(sc, () -> {
+    if (animate) Ui.ready(sc, () -> {
       sc.setTranslationY(sc.getHeight());
       sc.animate().translationY(0).setDuration(480).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
     });
@@ -306,7 +313,7 @@ final class Paneller {
         img.setBackground(ui.pill(soft(.3f), 16, 0));
         img.setClipToOutline(true);
         v = img;
-        v.setOnClickListener(z -> { if (m.has("vid")) a.watch(m.optString("vid")); else big(m.optString("img")); });
+        v.setOnClickListener(z -> { if (m.has("vid")) a.watch(m.optString("vid"), m.optBoolean("ayna")); else Goruntule.photo(a, m.optString("img")); });
       } else {
         TextView t = ui.center("📄\n" + m.optString("name"), 12, ui.fg, ui.semi);
         t.setMaxLines(4);
@@ -326,14 +333,6 @@ final class Paneller {
     if (n == 0) col.addView(ui.center("Henüz gönderilen dosya yok 📁", 14, Ui.alpha(ui.fg, .7f), ui.semi), Ui.lp(-1, px(110), 0, 0, 0, 0));
     else col.addView(grid, Ui.lp(-2, -2, 0, px(14), 0, 0));
     col.addView(link("Kapat", a::close), -1, -2);
-  }
-
-  void big(String path) {
-    a.screen(Color.BLACK);
-    ImageView v = new ImageView(a);
-    v.setImageBitmap(a.small(path, a.root.getWidth()));
-    a.overlay.addView(v, -1, -1);
-    ui.enter(v, 0, 0, .8f, 300, 0);
   }
 
   /* ---- çerçeveler ---- */
