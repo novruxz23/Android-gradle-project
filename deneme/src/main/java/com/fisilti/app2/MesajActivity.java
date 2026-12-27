@@ -100,7 +100,9 @@ public class MesajActivity extends Activity {
     col.setOrientation(LinearLayout.VERTICAL);
     root.addView(col, -1, -1);
     FrameLayout head = new FrameLayout(this);
-    head.addView(image(res("m_top")), -1, -1);
+    View band = new View(this);
+    band.setBackground(new Cubuk(Cubuk.UST, MINE[tema], SURF[tema]));
+    head.addView(band, -1, -1);
     at(head, tap(() -> calling(false)), px(259), px(12), px(40), px(40));
     at(head, tap(this::videoAsk), px(304), px(12), px(40), px(40));
     at(head, tap(this::more), px(347), px(12), px(40), px(40));
@@ -140,7 +142,8 @@ public class MesajActivity extends Activity {
     rl.leftMargin = rl.rightMargin = px(28);
     col.addView(rbar, rl);
     bar = new FrameLayout(this);
-    ImageView skin = image(res("m_c1"));
+    View skin = new View(this);
+    skin.setBackground(new Cubuk(Cubuk.ALT, MINE[tema], SURF[tema]));
     bar.addView(skin, -1, -1);
     input = new EditText(this);
     input.setBackground(null);
@@ -148,7 +151,9 @@ public class MesajActivity extends Activity {
     input.setSingleLine(true);
     input.setTypeface(font(400));
     input.setTextSize(0, 16 * u);
-    input.setTextColor(ui.fg);
+    input.setTextColor(Color.WHITE);
+    input.setHint("Mesaj yazın...");
+    input.setHintTextColor(0xC7FFFFFF);
     input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2000)});
     input.setImeOptions(4);
     input.setOnEditorActionListener((v, a, e) -> { send(); return true; });
@@ -168,7 +173,7 @@ public class MesajActivity extends Activity {
       public void afterTextChanged(Editable s) {
         typing(s.length() > 0);
         boolean typing = s.toString().trim().length() > 0;
-        skin.setImageResource(res(typing ? "m_c2" : "m_c1"));
+        skin.setBackground(new Cubuk(typing ? Cubuk.YAZARKEN : Cubuk.ALT, MINE[tema], SURF[tema]));
         button.setVisibility(typing ? View.VISIBLE : View.GONE);
         photoHit.setVisibility(typing ? View.GONE : View.VISIBLE);
         for (View i : icons) i.setVisibility(typing ? View.GONE : View.VISIBLE);
@@ -187,16 +192,9 @@ public class MesajActivity extends Activity {
     icon(20, "Kamera", this::camera);
     icon(237, "Sesli mesaj", this::record);
     icon(307, "Çıkartmalar", this::toggleStickers);
-    icon(343, "Ekle", () -> { });
-    final Runnable longPlus = this::plus;
-    icons.get(icons.size() - 1).setOnTouchListener((v, e) -> {
-      if (e.getAction() == MotionEvent.ACTION_DOWN) handler.postDelayed(longPlus, 3000);
-      else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-        handler.removeCallbacks(longPlus);
-        if (e.getEventTime() - e.getDownTime() < 3000) say("Konum ve dosya için artıya 3 saniye basılı tut");
-      }
-      return true;
-    });
+    Arti more = new Arti(this, u, this::plus, () -> say("Konum ve dosya için artıya 3 saniye basılı tut"));
+    place(bar, more, 336, 13, 48, 48);
+    icons.add(more);
     stickers = new FrameLayout(this);
     stickers.setVisibility(View.GONE);
     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(360), px(176));
@@ -205,7 +203,9 @@ public class MesajActivity extends Activity {
     col.addView(bar, -1, px(72));
     recBar = new FrameLayout(this);
     recBar.setVisibility(View.GONE);
-    recBar.addView(image(R.drawable.m_rec), -1, -1);
+    View tape = new View(this);
+    tape.setBackground(new Cubuk(Cubuk.KAYIT, MINE[tema], SURF[tema]));
+    recBar.addView(tape, -1, -1);
     clock = label("0:00", 14, 0xFF7A1D4A, semi);
     place(recBar, clock, 83, 28, 50, 22);
     wave = new View(this) {
@@ -1213,20 +1213,9 @@ public class MesajActivity extends Activity {
     }
     try {
       Uri uri = code == 3 ? shotUri : data.getData();
-      Bitmap bm;
-      if (code == 3 && Build.VERSION.SDK_INT < 29) {
-        bm = (Bitmap) data.getExtras().get("data");
-      } else if (Build.VERSION.SDK_INT >= 28) {
-        int side = 1280;
-        bm = ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri), (d, info, src) -> {
-          d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-          d.setTargetSampleSize(Math.max(1, Math.max(info.getSize().getWidth(), info.getSize().getHeight()) / side));
-        });
-      } else {
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inSampleSize = 4;
-        bm = BitmapFactory.decodeStream(getContentResolver().openInputStream(uri), null, o);
-      }
+      // bazı galeriler (MIUI gibi) seçilen fotoğrafı data yerine clipData içinde verir
+      if (uri == null && data != null && data.getClipData() != null) uri = data.getClipData().getItemAt(0).getUri();
+      Bitmap bm = code == 3 && Build.VERSION.SDK_INT < 29 ? (Bitmap) data.getExtras().get("data") : full(uri);
       if (code == 2) { stickers.setVisibility(View.GONE); new CikartmaYap(this, bm).open(); return; }
       File file = new File(getFilesDir(), System.currentTimeMillis() + ".jpg");
       try (FileOutputStream out = new FileOutputStream(file)) { bm.compress(Bitmap.CompressFormat.JPEG, 85, out); }
@@ -1295,13 +1284,33 @@ public class MesajActivity extends Activity {
 
   Bitmap full(Uri uri) throws IOException {
     if (Build.VERSION.SDK_INT >= 28)
-      return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri), (d, info, src) -> {
-        d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
-        d.setTargetSampleSize(Math.max(1, Math.max(info.getSize().getWidth(), info.getSize().getHeight()) / 1280));
-      });
-    BitmapFactory.Options o = new BitmapFactory.Options();
-    o.inSampleSize = 4;
-    try (InputStream in = getContentResolver().openInputStream(uri)) { return BitmapFactory.decodeStream(in, null, o); }
+      try { return decode(ImageDecoder.createSource(getContentResolver(), uri)); }
+      catch (IOException | RuntimeException first) { } // bazı galeriler yalnızca düz akış verir: kopyadan aç
+    File copy = new File(getCacheDir(), "acilan");
+    try (InputStream in = getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(copy)) {
+      if (in == null) throw new IOException("okunamadı");
+      byte[] buf = new byte[65536];
+      for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+    }
+    try {
+      if (Build.VERSION.SDK_INT >= 28) return decode(ImageDecoder.createSource(copy));
+      BitmapFactory.Options o = new BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      BitmapFactory.decodeFile(copy.getPath(), o);
+      o.inSampleSize = Math.max(1, Math.max(o.outWidth, o.outHeight) / 1280);
+      o.inJustDecodeBounds = false;
+      Bitmap b = BitmapFactory.decodeFile(copy.getPath(), o);
+      if (b == null) throw new IOException("resim değil");
+      return b;
+    } finally { copy.delete(); }
+  }
+
+  @android.annotation.TargetApi(28)
+  private static Bitmap decode(ImageDecoder.Source source) throws IOException {
+    return ImageDecoder.decodeBitmap(source, (d, info, src) -> {
+      d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+      d.setTargetSampleSize(Math.max(1, Math.max(info.getSize().getWidth(), info.getSize().getHeight()) / 1280));
+    });
   }
 
   final ExecutorService pool = Executors.newFixedThreadPool(3);
