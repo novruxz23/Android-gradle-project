@@ -141,7 +141,9 @@ final class Secici {
     send.setOnClickListener(v -> {
       if (chosen.isEmpty()) { a.say("Önce fotoğraf seç"); return; }
       a.close();
-      for (Uri uri : chosen) a.sendPicked(uri, uri.toString().contains("/video/"));
+      List<Boolean> videos = new java.util.ArrayList<>();
+      for (Uri uri : chosen) videos.add(uri.toString().contains("/video/"));
+      a.sendAll(new java.util.ArrayList<>(chosen), videos);
     });
     sheet.addView(send, Ui.lp(-1, px(54), px(16), px(10), px(16), px(16)));
     a.overlay.addView(sheet, new FrameLayout.LayoutParams(-1, a.tall * 7 / 8, Gravity.BOTTOM));

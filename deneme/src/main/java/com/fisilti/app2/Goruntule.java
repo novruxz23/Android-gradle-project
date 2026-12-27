@@ -16,6 +16,76 @@ import org.json.JSONObject;
 final class Goruntule {
   private Goruntule() { }
 
+  /** Albüm sayfası: bütün fotoğraflar alt alta; dokununca tam ekran. */
+  static void album(MesajActivity a, List<String> paths) {
+    Ui ui = a.ui;
+    a.screen(Color.BLACK);
+    FrameLayout page = (FrameLayout) a.overlay;
+    page.setOnClickListener(null);
+    ScrollView scroll = new ScrollView(a);
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(0, ui.px(72), 0, ui.px(20));
+    BitmapFactory.Options o = new BitmapFactory.Options();
+    o.inSampleSize = 2;
+    for (int i = 0; i < paths.size(); i++) {
+      String path = paths.get(i);
+      ImageView v = new ImageView(a);
+      v.setImageBitmap(BitmapFactory.decodeFile(path, o));
+      v.setAdjustViewBounds(true);
+      v.setOnClickListener(x -> photo(a, path));
+      col.addView(v, Ui.lp(-1, -2, 0, 0, 0, ui.px(6)));
+      ui.enter(v, 0, 40, .9f, 350, Math.min(i, 6) * 60);
+    }
+    scroll.addView(col);
+    page.addView(scroll, -1, -1);
+    TextView title = ui.center(paths.size() + " fotoğraf", 18, Color.WHITE, ui.bold);
+    page.addView(title, Ui.at(ui.px(70), ui.px(14), ui.px(250), ui.px(46)));
+    TextView x = round(a, "✕");
+    x.setOnClickListener(v -> a.close());
+    page.addView(x, Ui.at(ui.px(14), ui.px(14), ui.px(46), ui.px(46)));
+  }
+
+  /** Alttaki yanıt çubuğu: kamera, yazı, çıkartma, gönder. */
+  private static void replyBar(MesajActivity a, FrameLayout page, String preview) {
+    Ui ui = a.ui;
+    LinearLayout row = new LinearLayout(a);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    ImageView cam = ui.iconView(Ui.I_CAM, Color.WHITE, 22);
+    cam.setBackground(ui.pill(ui.accent, 99, 0));
+    cam.setContentDescription("Kamerayla yanıtla");
+    cam.setOnClickListener(v -> { a.close(); a.camera(); a.shotReply = preview; });
+    EditText text = new EditText(a);
+    text.setHint("Yanıtla…");
+    text.setTextColor(Color.WHITE);
+    text.setHintTextColor(0x99FFFFFF);
+    text.setTextSize(0, 15.5f * ui.u);
+    text.setSingleLine();
+    text.setBackground(ui.pill(0x55222222, 99, 0x66FFFFFF));
+    text.setPadding(ui.px(16), 0, ui.px(16), 0);
+    text.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+    TextView sticker = round(a, "💟");
+    sticker.setContentDescription("Çıkartmayla yanıtla");
+    sticker.setOnClickListener(v -> { a.close(); a.toggleStickers(); a.shotReply = preview; });
+    TextView send = round(a, "➤");
+    send.setContentDescription("Gönder");
+    Runnable go = () -> {
+      String t = text.getText().toString().trim();
+      if (t.isEmpty()) return;
+      try { a.close(); a.send(new JSONObject().put("text", t).put("reply", preview)); a.say("Yanıt gönderildi"); }
+      catch (org.json.JSONException e) { }
+    };
+    send.setOnClickListener(v -> go.run());
+    text.setOnEditorActionListener((v, id, e) -> { go.run(); return true; });
+    row.addView(cam, Ui.lp(ui.px(46), ui.px(46), 0, 0, ui.px(8), 0));
+    row.addView(text, new LinearLayout.LayoutParams(0, ui.px(46), 1));
+    row.addView(sticker, Ui.lp(ui.px(46), ui.px(46), ui.px(8), 0, 0, 0));
+    row.addView(send, Ui.lp(ui.px(46), ui.px(46), ui.px(8), 0, 0, 0));
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    l.setMargins(ui.px(12), 0, ui.px(12), ui.px(14));
+    page.addView(row, l);
+  }
+
   /** Fotoğraf: iki parmakla / çift dokunuşla büyüt, yana kaydırınca diğeri, aşağı kaydırınca kapat. */
   static void photo(MesajActivity a, String path) {
     List<String> all = new ArrayList<>();
@@ -34,11 +104,13 @@ final class Goruntule {
     TextView x = round(a, "✕");
     x.setOnClickListener(v -> a.close());
     page.addView(x, Ui.at(ui.px(14), ui.px(14), ui.px(46), ui.px(46)));
-    TextView save = ui.primary("⬇  Kaydet");
+    TextView save = round(a, "⬇");
+    save.setContentDescription("Kaydet");
     save.setOnClickListener(v -> save(a, view.path()));
-    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(ui.px(160), ui.px(52), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-    l.bottomMargin = ui.px(26);
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(ui.px(46), ui.px(46), Gravity.TOP | Gravity.RIGHT);
+    l.topMargin = l.rightMargin = ui.px(14);
     page.addView(save, l);
+    replyBar(a, page, "📷 Fotoğraf");
     ui.enter(view, 0, 0, .8f, 300, 0);
   }
 
@@ -190,7 +262,7 @@ final class Goruntule {
     bar.setMax(1000);
     bar.getProgressDrawable().setTint(ui.accent);
     FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-1, ui.px(8), Gravity.BOTTOM);
-    bl.setMargins(ui.px(18), 0, ui.px(18), ui.px(24));
+    bl.setMargins(ui.px(18), 0, ui.px(18), ui.px(76));
     page.addView(bar, bl);
     TextView x = round(a, "✕");
     x.setOnClickListener(v -> a.close());
@@ -240,5 +312,6 @@ final class Goruntule {
     };
     page.setOnClickListener(toggle);
     playIcon.setOnClickListener(toggle);
+    replyBar(a, page, "🎥 Video");
   }
 }
