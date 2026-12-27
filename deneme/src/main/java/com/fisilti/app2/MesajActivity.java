@@ -221,7 +221,13 @@ public class MesajActivity extends Activity {
     at(recBar, tap(() -> { if (rec == null) return; paused = !paused; if (paused) rec.pause(); else rec.resume(); }), px(261), px(18), px(40), px(40));
     at(recBar, tap(() -> finishRecord(true)), px(310), px(17), px(64), px(43));
     col.addView(recBar, -1, px(72));
-    setContentView(root);
+    // mesajlar alt kenara bağlı kalsın: klavye açılıp kapanırken liste de çubukla birlikte kayar
+    scroll.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
+      int shrunk = (ob - ot) - (b2 - t);
+      if (ob > ot && shrunk != 0) scroll.scrollBy(0, shrunk);
+    });
+    if (Build.VERSION.SDK_INT >= 30) softKeyboard(bg.getPixel(bg.getWidth() / 2, bg.getHeight() - 1));
+    else setContentView(root);
     sync = Senkron.get(this);
     arama = new Arama(this);
     try { list = new JSONArray(getSharedPreferences("mesaj", 0).getString("list", "[]")); }
@@ -248,6 +254,48 @@ public class MesajActivity extends Activity {
     incoming();
     if (Temalar.reopen >= 0) root.post(() -> new Temalar(this).open(true));
     fromCall(getIntent());
+  }
+
+  /**
+   * Instagram'daki gibi akıcı klavye (Android 11+): sistem her karede klavyenin yüksekliğini bildirir,
+   * ekran tek seferde zıplamak yerine klavyeyle birlikte kayar.
+   */
+  @android.annotation.TargetApi(30)
+  private void softKeyboard(int behind) {
+    FrameLayout shell = new FrameLayout(this);
+    shell.setBackgroundColor(behind);
+    shell.addView(root, -1, -1);
+    getWindow().setDecorFitsSystemWindows(false);
+    final boolean[] moving = {false};
+    shell.setOnApplyWindowInsetsListener((v, insets) -> {
+      if (!moving[0]) fit(shell, insets);
+      return android.view.WindowInsets.CONSUMED;
+    });
+    shell.setWindowInsetsAnimationCallback(new android.view.WindowInsetsAnimation.Callback(
+        android.view.WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+      @Override public void onPrepare(android.view.WindowInsetsAnimation animation) {
+        if ((animation.getTypeMask() & android.view.WindowInsets.Type.ime()) != 0) moving[0] = true;
+      }
+      @Override public android.view.WindowInsets onProgress(android.view.WindowInsets insets,
+          java.util.List<android.view.WindowInsetsAnimation> running) {
+        fit(shell, insets);
+        return insets;
+      }
+      @Override public void onEnd(android.view.WindowInsetsAnimation animation) {
+        if ((animation.getTypeMask() & android.view.WindowInsets.Type.ime()) == 0) return;
+        moving[0] = false;
+        shell.requestApplyInsets();
+      }
+    });
+    setContentView(shell);
+  }
+
+  /** Durum çubuğu, gezinme çubuğu ve klavye kadar boşluk. */
+  @android.annotation.TargetApi(30)
+  private void fit(View shell, android.view.WindowInsets insets) {
+    android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+    int keyboard = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+    shell.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard));
   }
 
   private final Senkron.Dinle listener = new Senkron.Dinle() {

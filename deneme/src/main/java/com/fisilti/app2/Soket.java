@@ -97,5 +97,8 @@ final class Soket implements Closeable {
     }
   }
 
-  @Override public void close() { try { s.close(); } catch (IOException e) { } }
+  /** TLS soketi kapanırken ağa yazar; ana iş parçacığında yapılırsa Android uygulamayı düşürür. */
+  @Override public void close() {
+    new Thread(() -> { try { s.close(); } catch (IOException e) { } }).start();
+  }
 }
