@@ -61,7 +61,7 @@ final class Cubuk extends Drawable {
       body(c, new RectF(4, 8, 388, 68), color);
       circle(c, 36.7f, 37, 20.5f, 0x4D000000, 0x66FFFFFF);
       if (type == ALT) {
-        glyph(c, camera, 36.7f, 37, 23, Color.WHITE, false);
+        camera(c);
         glyph(c, mic, 254, 37, 25, Color.WHITE, false);
         glyph(c, gallery, 290, 37, 25, Color.WHITE, false);
         glyph(c, sticker, 324, 37, 25, Color.WHITE, false);
@@ -74,6 +74,25 @@ final class Cubuk extends Drawable {
       }
     }
     c.restore();
+  }
+
+  /** Dolgulu kamera: beyaz gövde, renkli mercek ve flaş noktası. */
+  private void camera(Canvas c) {
+    p.setStyle(Paint.Style.FILL);
+    p.setColor(Color.BLACK);
+    p.setShader(new LinearGradient(17, 17, 57, 57, Ui.mix(color, Color.WHITE, .45f), Ui.mix(color, Color.BLACK, .28f), Shader.TileMode.CLAMP));
+    c.drawCircle(36.7f, 37, 20.5f, p);
+    p.setShader(null);
+    p.setColor(Color.WHITE);
+    c.drawRoundRect(new RectF(31.5f, 25.5f, 42, 33), 2.8f, 2.8f, p);
+    c.drawRoundRect(new RectF(24.5f, 29, 49, 47), 5.5f, 5.5f, p);
+    p.setColor(Ui.mix(color, Color.BLACK, .12f));
+    c.drawCircle(36.7f, 38, 6.2f, p);
+    p.setColor(Color.WHITE);
+    c.drawCircle(36.7f, 38, 3.5f, p);
+    p.setColor(color);
+    c.drawCircle(36.7f, 38, 2, p);
+    c.drawCircle(45, 33, 1.3f, p);
   }
 
   /** Yumuşak gölge, hafif renk geçişi ve ince parlak kenar. */

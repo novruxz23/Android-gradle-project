@@ -95,7 +95,7 @@ final class Paneller {
     int h = bubble.getHeight();
     boolean own = !m.optBoolean("gelen");
     String text = m.optString("text");
-    boolean plain = !text.isEmpty() && !m.has("img") && !m.has("voice") && !m.has("stk") && !m.has("file") && !m.has("call") && !m.has("gift");
+    boolean plain = !text.isEmpty() && !m.has("img") && !m.has("voice") && !m.has("stk") && !m.has("file") && !m.has("call") && !m.has("gift") && !m.has("lat");
     int rows = 1 + (plain ? 1 : 0) + (plain && own ? 1 : 0) + (own ? 1 : 0);
     int menuHeight = px(38 + rows * 46 + (own ? 6 : 0));
     int height = a.root.getHeight() > 0 ? a.root.getHeight() : a.tall;
@@ -120,6 +120,7 @@ final class Paneller {
       TextView t = ui.center(em, more ? 22 : 25, more ? ui.accent : Color.BLACK, more ? ui.black : android.graphics.Typeface.DEFAULT);
       Ui.press(t);
       t.setOnClickListener(v -> { a.close(); if (more) a.picker(index); else a.react(index, em); });
+      if (!more) holdToBurst(t, index, em);
       rx.addView(t, px(42), px(44));
       ui.enter(t, 0, 16, .3f, 380, 40 + k * 30);
     }
@@ -135,7 +136,7 @@ final class Paneller {
     String when = new SimpleDateFormat("EEE HH:mm", new Locale("tr")).format(new Date(m.optLong("ts")));
     TextView head = ui.center(when, 12, Ui.alpha(ui.fg, .65f), ui.semi);
     box.addView(head, -1, px(34));
-    String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : text;
+    String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : m.has("lat") ? "📍 Konum" : text;
     row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.cancel(); a.reply = preview; a.quoteBar(own ? "Sen" : a.peerName(), preview); });
     if (plain) row(box, "Kopyala", Ui.I_COPY, ui.fg, () -> {
       a.close();
@@ -178,14 +179,42 @@ final class Paneller {
   }
 
   /* ---- artı menüsü ---- */
+  /** Emojiye basılı tut: emoji büyür, sonra büyük animasyonla mesaja eklenir. */
+  private void holdToBurst(TextView t, int index, String em) {
+    boolean[] held = {false};
+    Runnable fire = () -> {
+      held[0] = true;
+      float[] at = a.inRoot(t, t.getWidth() / 2f, t.getHeight() / 2f);
+      t.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+      a.close();
+      a.setReaction(index, em);
+      Patlama.burst(a, at[0], at[1], em);
+    };
+    t.setOnTouchListener((v, e) -> {
+      int action = e.getAction();
+      if (action == android.view.MotionEvent.ACTION_DOWN) {
+        held[0] = false;
+        v.animate().scaleX(1.9f).scaleY(1.9f).translationY(-px(14)).setStartDelay(0).setDuration(550).start();
+        v.postDelayed(fire, 550);
+      } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+        v.removeCallbacks(fire);
+        v.animate().scaleX(1).scaleY(1).translationY(0).setStartDelay(0).setDuration(150).start();
+        if (action == android.view.MotionEvent.ACTION_UP && !held[0]) v.performClick();
+      }
+      return true;
+    });
+  }
+
   void plus() {
     a.screen(0x8C4A1030);
     keyboardAway();
     a.blur(true);
-    String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}};
+    String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}, {Ui.I_PIN, "Canlı konum", "Hareket ettikçe güncellenir"}};
     Runnable[] act = {() -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
-        a::location};
-    for (int i = 0; i < 2; i++) {
+        a::location,
+        () -> new android.app.AlertDialog.Builder(a).setTitle("Canlı konum ne kadar paylaşılsın?")
+            .setItems(new String[]{"15 dakika", "1 saat", "8 saat"}, (d, w) -> a.location(new int[]{15, 60, 480}[w])).show()};
+    for (int i = 0; i < 3; i++) {
       Runnable r = act[i];
       LinearLayout pill = new LinearLayout(a);
       pill.setGravity(Gravity.CENTER_VERTICAL);
@@ -203,9 +232,9 @@ final class Paneller {
       Ui.press(pill);
       pill.setOnClickListener(v -> { a.close(); r.run(); });
       FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(236), px(74), Gravity.BOTTOM | Gravity.RIGHT);
-      l.setMargins(0, 0, px(14), px(170 - i * 86));
+      l.setMargins(0, 0, px(14), px(256 - i * 86));
       a.overlay.addView(pill, l);
-      ui.enter(pill, 40, 30, .6f, 380, (1 - i) * 70);
+      ui.enter(pill, 40, 30, .6f, 380, (2 - i) * 70);
     }
   }
 

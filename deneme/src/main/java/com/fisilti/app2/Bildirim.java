@@ -124,6 +124,7 @@ public class Bildirim extends Service implements Senkron.Dinle {
 
   private void take(Location l) {
     if (fix == null || l.getTime() > fix.getTime() - 20000 && (l.getAccuracy() <= fix.getAccuracy() * 2 || l.getTime() > fix.getTime() + 60000)) fix = l;
+    if (sync != null) Canli.update(this, sync, fix);
   }
 
   /** Pil, şarj durumu ve konum (WebView'deki "tel" alanıyla aynı). */
@@ -167,7 +168,7 @@ public class Bildirim extends Service implements Senkron.Dinle {
     sp.edit().putLong("bildirildi", ts).apply();
     String t = d.optString("text");
     if (d.has("gift")) t = "🎁 Hediye kutusu";
-    else if (t.isEmpty()) t = d.has("img") ? "📷 Fotoğraf" : d.has("sticker") ? "Çıkartma" : d.has("file") ? "📎 Dosya" : "Yeni mesaj";
+    else if (t.isEmpty()) t = d.has("img") ? "📷 Fotoğraf" : d.has("sticker") ? "Çıkartma" : d.has("file") ? "📎 Dosya" : d.has("loc") ? "📍 Konum" : "Yeni mesaj";
     getSystemService(NotificationManager.class).notify(2, builder(channel("mesaj2", "Mesajlar", NotificationManager.IMPORTANCE_HIGH, false))
         .setSmallIcon(R.mipmap.ic_launcher).setContentTitle(who()).setContentText(t).setAutoCancel(true).setContentIntent(open(2, false)).build());
   }

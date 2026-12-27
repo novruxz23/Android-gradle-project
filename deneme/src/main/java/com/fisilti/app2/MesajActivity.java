@@ -211,12 +211,22 @@ public class MesajActivity extends Activity {
     wave = new View(this) {
       final Paint p = new Paint(1);
       @Override protected void onDraw(Canvas c) {
-        int from = Math.max(0, amps.size() - 30);
-        for (int i = 0; i < 30; i++)
-          bar(c, p, i * 3.8f * u, getHeight() / 2f, from + i < amps.size() ? amps.get(from + i) : 0, CHIP[tema]);
+        boolean dark = Color.luminance(SURF[tema]) < .2f;
+        int ink = dark ? Ui.mix(MINE[tema], Color.WHITE, .55f) : Ui.mix(MINE[tema], Color.BLACK, .18f);
+        float mid = getHeight() / 2f, level = amps.isEmpty() || paused ? 0 : amps.get(amps.size() - 1) / 99f;
+        p.setColor(0xFFFF4D6A);
+        p.setAlpha(70);
+        c.drawCircle(12 * u, mid, (5 + 13 * level) * u, p); // ses yükseldikçe büyüyen halka
+        for (int i = 0; i < 30; i++) { // en yeni çubuk sağda, eskiler sola kayıp solar
+          int at = amps.size() - 1 - i;
+          float h = (3 + (at >= 0 ? amps.get(at) * .32f : 0)) * u, x = getWidth() - (i + 1) * 3.8f * u;
+          p.setColor(ink);
+          p.setAlpha(at >= 0 ? 255 - i * 6 : 60);
+          c.drawRoundRect(new RectF(x, mid - h / 2, x + 2.4f * u, mid + h / 2), 1.2f * u, 1.2f * u, p);
+        }
       }
     };
-    place(recBar, wave, 138, 20, 114, 36);
+    place(recBar, wave, 60, 20, 192, 36);
     at(recBar, tap(() -> finishRecord(false)), px(19), px(18), px(40), px(40));
     at(recBar, tap(() -> { if (rec == null) return; paused = !paused; if (paused) rec.pause(); else rec.resume(); }), px(261), px(18), px(40), px(40));
     at(recBar, tap(() -> finishRecord(true)), px(310), px(17), px(64), px(43));
@@ -470,6 +480,7 @@ public class MesajActivity extends Activity {
     for (int x : r) any |= x == PackageManager.PERMISSION_GRANTED;
     if (code == 2 && r.length > 0) { if (any) pick(); else Secici.system(this); }
     if (code == 3 && any) camera();
+    if (code == 4 && any) location(liveAsked);
     if (code == 7 && sync != null && getSharedPreferences("mesaj", 0).getString("oda", null) != null) {
       Bildirim.baslat(this);
       battery();
@@ -523,10 +534,10 @@ public class MesajActivity extends Activity {
   final Runnable tick = new Runnable() {
     public void run() {
       if (rec == null) return;
-      if (!paused) { ms += 100; amps.add(Math.min(99, rec.getMaxAmplitude() / 200)); }
+      if (!paused) { ms += 80; amps.add(Math.min(99, (int) (Math.sqrt(rec.getMaxAmplitude() / 32767.0) * 125))); }
       clock.setText(length(ms));
       wave.invalidate();
-      handler.postDelayed(this, 100);
+      handler.postDelayed(this, 80);
     }
   };
 
@@ -542,6 +553,8 @@ public class MesajActivity extends Activity {
       rec.setAudioSource(MediaRecorder.AudioSource.MIC);
       rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
       rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+      rec.setAudioSamplingRate(44100);
+      rec.setAudioEncodingBitRate(48000);
       rec.setOutputFile(recPath);
       rec.prepare();
       rec.start();
@@ -700,6 +713,11 @@ public class MesajActivity extends Activity {
 
   /** Fotoğraf, çıkartma ve ses, WebView'li uygulamanın biçimiyle gider. */
   void attach(String path, JSONObject d, JSONObject m) throws JSONException {
+    if (m.has("lat")) {
+      d.put("loc", new JSONObject().put("lat", m.getDouble("lat")).put("lon", m.getDouble("lon")).put("acc", m.optInt("acc")));
+      if (m.has("live")) d.put("live", m.getLong("live"));
+      return;
+    }
     if (m.has("voice")) {
       d.put("file", new JSONObject().put("name", "ses.m4a").put("type", "audio/mp4").put("size", new File(m.getString("voice")).length()));
       sync.media.put(path, m.getString("voice"));
@@ -878,6 +896,12 @@ public class MesajActivity extends Activity {
         if (d.optInt("gift") > 0) m.put("gift", d.optInt("gift") - 1);
         if (d.optJSONObject("call") != null) m.put("call", d.getJSONObject("call"));
         boolean media = (d.has("img") || d.has("sticker") || d.has("file")) && show(path, d, m);
+        JSONObject loc = d.optJSONObject("loc");
+        if (loc != null && loc.has("lat")) {
+          m.put("lat", loc.optDouble("lat")).put("lon", loc.optDouble("lon")).put("acc", loc.optInt("acc"));
+          if (d.has("live")) m.put("live", d.optLong("live")).put("at", d.optLong("at", d.optLong("ts")));
+          media = true;
+        }
         m.put("text", m.has("file") ? "📄 " + m.optString("name") : media ? "" : body(d));
         JSONObject q = d.optJSONObject("reply"), r = d.optJSONObject("reactions");
         if (q != null) m.put("reply", q.optString("t"));
@@ -1082,13 +1106,14 @@ public class MesajActivity extends Activity {
     Bubble v = new Bubble(this, m, newDay);
     GestureDetector g = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent e) { return true; }
-      @Override public boolean onDoubleTap(MotionEvent e) { react(i, getSharedPreferences("mesaj", 0).getString("dbl", "💗")); return true; }
+      @Override public boolean onDoubleTap(MotionEvent e) { tapReact(v, i, e.getX(), e.getY()); return true; }
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
         else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
         else if (m.has("img")) Goruntule.photo(MesajActivity.this, m.optString("img"));
         else if (m.has("file")) download(m);
+        else if (m.has("lat")) locationTap(m);
         else if (m.has("geo")) {
           try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(m.optString("geo")))); }
           catch (ActivityNotFoundException x) { say("Harita uygulaması yok"); }
@@ -1096,7 +1121,16 @@ public class MesajActivity extends Activity {
         else if (v.gift != null && !m.has("opened")) v.openGift();
         return true;
       }
-      @Override public void onLongPress(MotionEvent e) { menu(v, i); }
+      @Override public void onLongPress(MotionEvent e) {
+        float h = v.getHeight() - v.extra();
+        if (!v.emoji.isEmpty() && e.getX() > v.getWidth() - px(50) && e.getY() > h - px(18)) {
+          String em = v.emoji;
+          float[] at = inRoot(v, v.getWidth() - px(24), h);
+          v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+          setReaction(i, em);
+          Patlama.burst(MesajActivity.this, at[0], at[1], em);
+        } else menu(v, i);
+      }
     });
     v.setOnTouchListener((x, e) -> g.onTouchEvent(e));
     LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
@@ -1129,6 +1163,54 @@ public class MesajActivity extends Activity {
         meta.start();
       });
     }
+  }
+
+  float[] inRoot(View v, float x, float y) {
+    int[] at = new int[2], base = new int[2];
+    v.getLocationInWindow(at);
+    root.getLocationInWindow(base);
+    return new float[]{at[0] - base[0] + x, at[1] - base[1] + y};
+  }
+
+  private Bubble bubbleAt(int index) {
+    int n = 0;
+    for (int k = 0; k < feed.getChildCount(); k++) {
+      View child = feed.getChildAt(k);
+      if (child instanceof Bubble && n++ == index) return (Bubble) child;
+    }
+    return null;
+  }
+
+  /** Tepkiyi koyar (zaten varsa dokunmaz). */
+  void setReaction(int i, String emoji) {
+    JSONObject m = list.optJSONObject(i);
+    if (m != null && (!emoji.equals(m.optString("react")) || m.has("peerReact"))) react(i, emoji);
+  }
+
+  /** Çift dokunuş: emoji dokunulan yerden mesajın altına uçar; aynısı varsa kaldırılır. */
+  private void tapReact(View bubble, int i, float x, float y) {
+    String emoji = getSharedPreferences("mesaj", 0).getString("dbl", "💗");
+    float[] from = inRoot(bubble, x, y);
+    react(i, emoji);
+    if (!emoji.equals(list.optJSONObject(i).optString("react"))) return;
+    Bubble now = bubbleAt(i);
+    if (now == null) return;
+    now.hideChip = true;
+    scroll.post(() -> scroll.post(() -> {
+      Bubble b = bubbleAt(i);
+      if (b == null) return;
+      b.hideChip = true;
+      b.invalidate();
+      float[] to = inRoot(b, b.getWidth() - 24.5f * u, b.getHeight() - b.extra() + u);
+      Patlama.fly(this, emoji, from[0], from[1], to[0], to[1], () -> {
+        b.hideChip = false;
+        ValueAnimator pop = ValueAnimator.ofFloat(1.9f, 1);
+        pop.setDuration(380);
+        pop.setInterpolator(new PathInterpolator(.2f, 1.6f, .4f, 1));
+        pop.addUpdateListener(an -> { b.chipT = (float) an.getAnimatedValue(); b.invalidate(); });
+        pop.start();
+      });
+    }));
   }
 
   void react(int i, String emoji) {
@@ -1639,19 +1721,76 @@ public class MesajActivity extends Activity {
     } catch (Exception e) { say("Dosya okunamadı"); }
   }
 
-  void location() {
+  void location() { location(0); }
+
+  /** Konumu kart olarak gönderir; minutes > 0 ise o süre boyunca canlı güncellenir. */
+  private int liveAsked;
+
+  void location(int minutes) {
     close();
+    liveAsked = minutes;
     if (!allowed(Manifest.permission.ACCESS_FINE_LOCATION, 4)) return;
     android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
-    android.location.Location best = null;
+    android.location.Location[] best = {null};
     for (String name : lm.getProviders(true)) {
       android.location.Location l = lm.getLastKnownLocation(name);
-      if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+      if (l != null && (best[0] == null || l.getTime() > best[0].getTime())) best[0] = l;
     }
-    if (best == null) { say("Konum alınamadı, GPS'i açıp tekrar dene"); return; }
-    String point = best.getLatitude() + "," + best.getLongitude();
-    try { send(new JSONObject().put("text", "📍 Konumum\n" + point).put("geo", "geo:" + point + "?q=" + point)); }
-    catch (JSONException e) { }
+    if (best[0] != null && System.currentTimeMillis() - best[0].getTime() < 30000) { sendLocation(best[0], minutes); return; }
+    say("Konum alınıyor…");
+    boolean[] sent = {false};
+    android.location.LocationListener[] listener = {null};
+    Runnable finish = () -> {
+      if (sent[0]) return;
+      sent[0] = true;
+      lm.removeUpdates(listener[0]);
+      if (best[0] == null) say("Konum alınamadı. Konumu (GPS) açıp tekrar dene");
+      else sendLocation(best[0], minutes);
+    };
+    listener[0] = new android.location.LocationListener() {
+      @Override public void onLocationChanged(android.location.Location l) { best[0] = l; finish.run(); }
+      @Override public void onStatusChanged(String p, int s, Bundle e) { }
+      @Override public void onProviderEnabled(String p) { }
+      @Override public void onProviderDisabled(String p) { }
+    };
+    for (String name : new String[]{"gps", "network"})
+      try { if (lm.isProviderEnabled(name)) lm.requestLocationUpdates(name, 0, 0, listener[0], android.os.Looper.getMainLooper()); }
+      catch (SecurityException | IllegalArgumentException e) { }
+    handler.postDelayed(finish, 12000);
+  }
+
+  private void sendLocation(android.location.Location l, int minutes) {
+    try {
+      JSONObject m = new JSONObject().put("text", "").put("lat", Math.round(l.getLatitude() * 1e6) / 1e6)
+          .put("lon", Math.round(l.getLongitude() * 1e6) / 1e6).put("acc", Math.round(l.getAccuracy()));
+      if (minutes > 0) m.put("live", System.currentTimeMillis() + minutes * 60000L);
+      send(m);
+      if (minutes == 0) return;
+      String id = m.optString("id");
+      if (sync == null || id.isEmpty() || getSharedPreferences("mesaj", 0).getString("oda", null) == null) {
+        say("Canlı konum, sevgilinle eşleşince güncellenir");
+        return;
+      }
+      Canli.start(this, id, m.getLong("live"));
+      watch();
+    } catch (JSONException e) { }
+  }
+
+  void openMap(JSONObject m) {
+    String point = m.optDouble("lat") + "," + m.optDouble("lon");
+    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("geo:" + point + "?q=" + point + "(Konum)"))); }
+    catch (ActivityNotFoundException x) {
+      try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps?q=" + point))); }
+      catch (ActivityNotFoundException y) { say("Harita uygulaması yok"); }
+    }
+  }
+
+  private void locationTap(JSONObject m) {
+    if (m.optBoolean("gelen") || m.optLong("live") < System.currentTimeMillis() || sync == null || !m.has("id")) { openMap(m); return; }
+    new AlertDialog.Builder(this).setTitle("Canlı konum")
+        .setPositiveButton("Haritada aç", (d, w) -> openMap(m))
+        .setNegativeButton("Paylaşımı durdur", (d, w) -> { Canli.stop(this, sync, m.optString("id")); incoming(); })
+        .show();
   }
 
   void find() { new MesajAra(this).open(); }
@@ -1716,6 +1855,7 @@ public class MesajActivity extends Activity {
     final String text, time, quote, emoji;
     final boolean first;
     boolean isLast = true;
+    boolean hideChip;
     float metaT = 1, tickT = 1, chipT = 1;
     StaticLayout layout;
     Bitmap photo, sticker;
@@ -1781,6 +1921,8 @@ public class MesajActivity extends Activity {
       if (gift != null) { setMeasuredDimension((int) Math.ceil(gift.width()), (int) Math.ceil(gift.height()) + extra()); return; }
       if (msg.has("voice")) { setMeasuredDimension(px(259), px(68) + extra()); return; }
       if (msg.has("call")) { setMeasuredDimension(px(250), px(68) + extra()); return; }
+      if (msg.has("lat")) { setMeasuredDimension(px(240), px(196) + extra()); return; }
+      if (msg.has("file") && !msg.has("vid")) { setMeasuredDimension(px(252), px(78) + extra()); return; }
       if (sticker != null) { setMeasuredDimension(px(136), px(136) + extra()); return; }
       if (photo != null) {
         int w = px(240), h = w * photo.getHeight() / photo.getWidth();
@@ -1841,14 +1983,21 @@ public class MesajActivity extends Activity {
           c.drawPath(tri, p);
         }
         String[] a = msg.optString("wave").split(",");
-        p.setColor(0x73FFFFFF);
+        boolean on = msg.optString("voice").equals(playing) && player != null;
+        long total = Math.max(1, msg.optLong("dur")), at = on ? player.getCurrentPosition() : 0;
+        float done = on ? Math.min(1, at / (float) total) : 0, beat = android.os.SystemClock.uptimeMillis() / 90f;
         for (int i = 0; i < 32 && a.length >= 40; i++) {
           String n = a[i * 40 / 32];
           float bh = (4 + (n.isEmpty() ? 0 : Integer.parseInt(n)) * .25f) * u, x = (50 + i * 5.4f) * u;
+          boolean passed = on && i / 32f <= done;
+          if (on && Math.abs(i / 32f - done) < .1f) bh *= 1.15f + .35f * (float) Math.sin(beat + i * 1.3f); // çalan yer zıplar
+          bh = Math.min(bh, 34 * u);
+          p.setColor(passed ? Color.WHITE : 0x66FFFFFF);
           c.drawRoundRect(new RectF(x, 22.5f * u - bh / 2, x + 3 * u, 22.5f * u + bh / 2), 1.5f * u, 1.5f * u, p);
         }
         p.setColor(Color.WHITE); p.setTypeface(medium); p.setTextSize(11.5f * u);
-        c.drawText(length(msg.optLong("dur")), 230 * u, 27 * u, p);
+        c.drawText(length(on ? at : msg.optLong("dur")), 230 * u, 27 * u, p);
+        if (on) postInvalidateDelayed(16);
       } else if (msg.has("call")) {
         JSONObject call = msg.optJSONObject("call");
         String status = call.optString("status");
@@ -1862,6 +2011,10 @@ public class MesajActivity extends Activity {
         long d = call.optLong("dur");
         p.setTypeface(medium); p.setTextSize(11.5f * u);
         c.drawText(d > 0 ? (d >= 60 ? d / 60 + " dk " : "") + d % 60 + " sn" : "Dokun, tekrar ara", 57 * u, 44 * u, p);
+      } else if (msg.has("lat")) {
+        location(c, w);
+      } else if (msg.has("file") && !msg.has("vid")) {
+        file(c, w);
       } else if (photo != null) {
         RectF dst = new RectF(4 * u, 4 * u, w - 4 * u, h - 22 * u);
         Path clip = new Path();
@@ -1922,8 +2075,72 @@ public class MesajActivity extends Activity {
       chip(c, w, h);
     }
 
+    /** Harita görünümlü konum kartı. */
+    private void location(Canvas c, float w) {
+      boolean live = msg.has("live"), running = live && msg.optLong("live") > System.currentTimeMillis();
+      RectF card = new RectF(4 * u, 4 * u, w - 4 * u, 174 * u);
+      Path clip = new Path();
+      clip.addRoundRect(card, 17 * u, 17 * u, Path.Direction.CW);
+      c.save(); c.clipPath(clip);
+      p.setStyle(Paint.Style.FILL); p.setColor(0xFFF2EFE9); c.drawRect(card, p);
+      p.setColor(0xFFCFE8C4); c.drawCircle(card.left + 36 * u, card.top + 24 * u, 34 * u, p);
+      p.setColor(0xFFBFDFF5); c.drawOval(new RectF(card.right - 80 * u, card.top + 70 * u, card.right + 30 * u, card.top + 140 * u), p);
+      c.save(); c.rotate(-18, card.centerX(), card.top + 60 * u);
+      p.setColor(Color.WHITE);
+      for (int i = -3; i <= 4; i++) c.drawRect(card.centerX() + i * 62 * u, card.top - 60 * u, card.centerX() + (i * 62 + 7) * u, card.top + 180 * u, p);
+      for (int i = -1; i <= 3; i++) c.drawRect(card.left - 60 * u, card.top + i * 46 * u + 8 * u, card.right + 60 * u, card.top + i * 46 * u + 17 * u, p);
+      c.restore();
+      p.setColor(Color.WHITE); c.drawRect(card.left, card.top + 118 * u, card.right, card.bottom, p);
+      long now = android.os.SystemClock.uptimeMillis();
+      float x = card.centerX(), y = card.top + 76 * u, bob = (float) Math.sin(now / 255.0) * 3 * u;
+      if (running) { // canlı: yayılan halka
+        float t = now % 1600 / 1600f;
+        p.setColor(0xFFFF2587); p.setAlpha((int) (110 * (1 - t))); c.drawCircle(x, y, (8 + 34 * t) * u, p);
+        p.setAlpha(255);
+      }
+      p.setColor(0x335A003C); c.drawOval(new RectF(x - 10 * u, y - 3 * u, x + 10 * u, y + 4 * u), p);
+      y += bob;
+      Path pin = new Path();
+      pin.moveTo(x, y);
+      pin.cubicTo(x - 4 * u, y - 7 * u, x - 16 * u, y - 16 * u, x - 16 * u, y - 27 * u);
+      pin.cubicTo(x - 16 * u, y - 36 * u, x - 9 * u, y - 43 * u, x, y - 43 * u);
+      pin.cubicTo(x + 9 * u, y - 43 * u, x + 16 * u, y - 36 * u, x + 16 * u, y - 27 * u);
+      pin.cubicTo(x + 16 * u, y - 16 * u, x + 4 * u, y - 7 * u, x, y);
+      pin.close();
+      p.setColor(0xFFFF2587); c.drawPath(pin, p);
+      p.setColor(Color.WHITE); c.drawCircle(x, y - 27 * u, 6 * u, p);
+      p.setColor(0xFF5E1243); p.setTypeface(ui.bold); p.setTextSize(14.5f * u);
+      c.drawText(live ? running ? "Canlı konum" : "Canlı konum bitti" : "Konum", card.left + 13 * u, card.top + 139 * u, p);
+      p.setTypeface(medium); p.setTextSize(11.5f * u); p.setColor(0xB35E1243);
+      String info;
+      if (running) info = (msg.optLong("live") - System.currentTimeMillis()) / 60000 + 1 + " dk daha · son: "
+          + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(msg.optLong("at", msg.optLong("ts"))));
+      else info = (msg.optInt("acc") > 0 ? "yaklaşık " + msg.optInt("acc") + " m · " : "") + "dokun, haritada aç";
+      c.drawText(info, card.left + 13 * u, card.top + 158 * u, p);
+      c.restore();
+      if (isShown()) postInvalidateDelayed(40);
+    }
+
+    private void file(Canvas c, float w) {
+      p.setStyle(Paint.Style.FILL); p.setColor(0x26FFFFFF);
+      c.drawRoundRect(new RectF(8 * u, 8 * u, w - 8 * u, 54 * u), 15 * u, 15 * u, p);
+      p.setColor(Color.WHITE); c.drawCircle(31 * u, 31 * u, 18 * u, p);
+      Drawable icon = ui.icon(Ui.I_FILE, 0xFFD0307F, 20);
+      icon.setBounds(px(21), px(21), px(41), px(41));
+      icon.draw(c);
+      TextPaint t = new TextPaint(1);
+      t.setColor(Color.WHITE); t.setTypeface(ui.bold); t.setTextSize(13.5f * u);
+      String name = msg.optString("name", "Dosya");
+      c.drawText(TextUtils.ellipsize(name, t, w - 68 * u, TextUtils.TruncateAt.MIDDLE).toString(), 56 * u, 28 * u, t);
+      long size = new File(msg.optString("file")).length();
+      int dot = name.lastIndexOf('.');
+      String kind = dot > 0 && name.length() - dot <= 6 ? " · " + name.substring(dot + 1).toUpperCase(Locale.US) : "";
+      t.setTypeface(medium); t.setTextSize(11.5f * u); t.setAlpha(210);
+      c.drawText((size >= 1_000_000 ? String.format(Locale.US, "%.1f MB", size / 1e6) : Math.max(1, size / 1000) + " KB") + kind, 56 * u, 45 * u, t);
+    }
+
     void chip(Canvas c, float w, float h) {
-      if (!emoji.isEmpty()) {
+      if (!emoji.isEmpty() && !hideChip) {
         RectF chip = new RectF(w - 41 * u, h - 9.5f * u, w - 8 * u, h + 11.5f * u);
         c.save(); c.scale(chipT, chipT, chip.centerX(), chip.centerY());
         p.setStyle(Paint.Style.FILL); p.setColor(SURF[tema]); c.drawRoundRect(chip, 11 * u, 11 * u, p);
