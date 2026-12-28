@@ -59,7 +59,8 @@ public class Bildirim extends Service implements Senkron.Dinle {
 
   private String who() {
     JSONObject p = sync.peerProfile();
-    String n = p == null ? "" : p.optString("name");
+    String nick = getSharedPreferences("mesaj", 0).getString("nick", "");
+    String n = !nick.isEmpty() ? nick : p == null ? "" : p.optString("name");
     return n.isEmpty() ? "Sevgilim 🤍" : n;
   }
 

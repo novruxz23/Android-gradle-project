@@ -102,6 +102,7 @@ final class Arama {
     if (!permitted(video)) return;
     if (!a.demo && a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); a.pair(); return; }
     c = new Call();
+    Muzik.get(a).hush();
     c.id = "c_" + Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().substring(0, 4);
     busy = true;
     c.out = true;
@@ -198,6 +199,7 @@ final class Arama {
     Bildirim.stopRing(a);
     busy = true;
     c = new Call();
+    Muzik.get(a).hush();
     c.id = id;
     c.peer = from;
     c.video = video;

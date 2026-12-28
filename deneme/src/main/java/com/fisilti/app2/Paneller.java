@@ -388,6 +388,87 @@ final class Paneller {
     ui.enter(photo, 0, 30, .6f, 450, 120);
   }
 
+  /* ---- karşıdakine takma ad (yalnız sende görünür) ---- */
+  void nickname() {
+    LinearLayout col = sheet();
+    SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
+    FrameLayout photo = avatar(a.peerRound());
+    col.addView(photo, Ui.lp(px(110), px(110), 0, 0, 0, 0));
+    title(col, "Takma ad", a.realName() + " için bir takma ad yaz. Sadece sen görürsün.");
+    EditText name = ui.field(a.realName());
+    name.setGravity(Gravity.CENTER);
+    name.setText(sp.getString("nick", ""));
+    name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(30)});
+    col.addView(name, Ui.lp(-1, px(55), 0, px(18), 0, 0));
+    java.util.function.Consumer<String> save = v -> {
+      sp.edit().putString("nick", v).apply();
+      keyboardAway();
+      a.close();
+      a.header();
+      a.render();
+    };
+    TextView ok = ui.primary("Kaydet");
+    ok.setOnClickListener(v -> save.accept(name.getText().toString().trim()));
+    col.addView(ok, Ui.lp(-1, px(58), 0, px(14), 0, 0));
+    if (!sp.getString("nick", "").isEmpty()) col.addView(link("Takma adı kaldır", () -> save.accept("")), -1, -2);
+    col.addView(link("Vazgeç", a::close), -1, -2);
+    ui.enter(photo, 0, 30, .6f, 450, 100);
+  }
+
+  private FrameLayout avatar(Bitmap bm) {
+    FrameLayout photo = new FrameLayout(a);
+    GradientDrawable ring = ui.pill(Ui.mix(ui.surf, ui.accent, .25f), 99, 0);
+    ring.setStroke(px(4), ui.accent);
+    photo.setBackground(ring);
+    if (bm == null) photo.addView(ui.iconView(Ui.I_CAM, ui.accent, 34), -1, -1);
+    else {
+      ImageView v = new ImageView(a);
+      v.setImageBitmap(bm);
+      v.setPadding(px(6), px(6), px(6), px(6));
+      photo.addView(v, -1, -1);
+    }
+    return photo;
+  }
+
+  /* ---- ilk giriş: önce ad, sonra fotoğraf ---- */
+  void welcome() {
+    LinearLayout col = sheet();
+    title(col, "Hoş geldin", "Sohbette görünecek adını yaz.");
+    EditText name = ui.field("Adın");
+    name.setGravity(Gravity.CENTER);
+    name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+    col.addView(name, Ui.lp(-1, px(55), 0, px(18), 0, 0));
+    TextView go = ui.primary("Devam");
+    go.setOnClickListener(v -> {
+      String n = name.getText().toString().trim();
+      if (n.isEmpty()) return;
+      a.getSharedPreferences("mesaj", 0).edit().putString("name", n).apply();
+      a.publishProfile();
+      keyboardAway();
+      welcomePhoto();
+    });
+    col.addView(go, Ui.lp(-1, px(58), 0, px(14), 0, 0));
+  }
+
+  void welcomePhoto() {
+    LinearLayout col = sheet();
+    a.welcoming = true; // sheet() önceki pencereyi kapatırken bayrağı sıfırlar
+    SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
+    Bitmap me = a.round();
+    title(col, "Merhaba " + sp.getString("name", ""), "İstersen bir fotoğraf ekle. Sonra da ekleyebilirsin.");
+    FrameLayout photo = avatar(me);
+    Runnable choose = () -> a.startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 4);
+    photo.setOnClickListener(v -> choose.run());
+    Ui.press(photo);
+    col.addView(photo, Ui.lp(px(130), px(130), 0, px(14), 0, 0));
+    Runnable done = () -> { a.welcoming = false; sp.edit().putBoolean("welcomed", true).apply(); a.close(); };
+    TextView main = ui.primary(me == null ? "Fotoğraf seç" : "Bitti");
+    main.setOnClickListener(v -> { if (me == null) choose.run(); else done.run(); });
+    col.addView(main, Ui.lp(-1, px(58), 0, px(18), 0, 0));
+    col.addView(link(me == null ? "Şimdi değil" : "Başka fotoğraf seç", me == null ? done : choose), -1, -2);
+    ui.enter(photo, 0, 30, .6f, 450, 100);
+  }
+
   /* ---- gönderilen dosyalar ---- */
   void files() {
     LinearLayout col = sheet();

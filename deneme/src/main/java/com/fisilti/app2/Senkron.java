@@ -70,6 +70,9 @@ final class Senkron {
 
   boolean online() { return System.currentTimeMillis() - ppAt < 8000 && pp.optBoolean("on"); }
 
+  /** Karşının müzik çalar bilgisi (JAM). */
+  JSONObject peerMusic() { return pp.optJSONObject("mp"); }
+
   boolean typing() { return System.currentTimeMillis() - ppAt < 5000 && pp.optLong("typing") > 0; }
 
   void say(String key, Object value) {

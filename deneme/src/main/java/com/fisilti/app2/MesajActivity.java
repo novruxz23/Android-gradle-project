@@ -118,6 +118,7 @@ public class MesajActivity extends Activity {
     statusView.setIncludeFontPadding(false);
     at(head, statusView, px(64), px(35), px(180), px(17));
     at(head, tap(this::profile), px(12), px(8), px(44), px(44));
+    at(head, tap(() -> panels.nickname()), px(62), px(8), px(180), px(46));
     col.addView(head, -1, px(59));
 
     scroll = new ScrollView(this);
@@ -219,7 +220,23 @@ public class MesajActivity extends Activity {
     render();
     sync.dinleyen.add(listener);
     root.addOnLayoutChangeListener((v, l, t, r, b2, a, b3, c, d) -> tall = Math.max(tall, b2 - t));
-    View fab = tap(this::music);
+    View fab = new View(this) {
+      private final Paint ring = new Paint(1);
+      @Override protected void onDraw(Canvas c) {
+        if (!Muzik.get(getContext()).playing()) return;
+        float t = android.os.SystemClock.uptimeMillis() % 2000 / 2000f, r = getWidth() / 2f;
+        ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(2 * u); ring.setColor(ui.accent);
+        for (int i = 0; i < 2; i++) {
+          float q = (t + i * .5f) % 1;
+          ring.setAlpha((int) (180 * (1 - q)));
+          c.drawCircle(r, r, r * (.72f + .28f * q), ring);
+        }
+        postInvalidateDelayed(33);
+      }
+    };
+    fab.setOnClickListener(z -> music());
+    Muzik.get(this).sync = sync;
+    Muzik.get(this).fab = fab::invalidate;
     fab.setContentDescription("Müzik");
     fab.setOnLongClickListener(z -> { pickSong(); return true; });
     root.addView(fab, new FrameLayout.LayoutParams(1, 1));
@@ -237,6 +254,17 @@ public class MesajActivity extends Activity {
     incoming();
     if (Temalar.reopen >= 0) root.post(() -> new Temalar(this).open(true));
     fromCall(getIntent());
+    root.postDelayed(this::welcome, 1500);
+  }
+
+  boolean welcoming;
+
+  /** İlk girişte: önce ad, sonra fotoğraf. */
+  private void welcome() {
+    if (isFinishing() || overlay != null || arama.active() || pairing != null && pairing.active()) return;
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    if (!sp.getString("name", "").trim().isEmpty() || sp.getBoolean("welcomed", false)) return;
+    panels.welcome();
   }
 
   /**
@@ -283,7 +311,7 @@ public class MesajActivity extends Activity {
 
   private final Senkron.Dinle listener = new Senkron.Dinle() {
     @Override public void degisti() { incoming(); if (gallery != null) gallery.refresh(); }
-    @Override public void durum() { header(); }
+    @Override public void durum() { header(); jamIn(); }
     @Override public void sinyal(String path, JSONObject d) {
       if (arama.active() || Bildirim.visible) arama.onSignal(path, d);
     }
@@ -302,6 +330,12 @@ public class MesajActivity extends Activity {
   }
 
   String peerName() {
+    String nick = getSharedPreferences("mesaj", 0).getString("nick", "");
+    if (!nick.isEmpty()) return nick;
+    return realName();
+  }
+
+  String realName() {
     JSONObject p = sync.peerProfile();
     String n = p == null ? "" : p.optString("name");
     return n.isEmpty() ? "Sevgilim 🤍" : n;
@@ -528,6 +562,7 @@ public class MesajActivity extends Activity {
   };
 
   void record() {
+    Muzik.get(this).hush();
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
       return;
@@ -573,6 +608,7 @@ public class MesajActivity extends Activity {
     stopPlay();
     if (same) return;
     try {
+      Muzik.get(this).hush();
       player = new MediaPlayer();
       player.setDataSource(path);
       player.prepare();
@@ -903,6 +939,7 @@ public class MesajActivity extends Activity {
         if (d.optJSONObject("call") != null) m.put("call", d.getJSONObject("call"));
         boolean media = (d.has("img") || d.has("sticker") || d.has("file")) && show(path, d, m);
         if (d.has("album")) m.put("album", d.optString("album"));
+        if (d.has("edited")) m.put("edited", d.optLong("edited"));
         JSONObject loc = d.optJSONObject("loc");
         if (loc != null && loc.has("lat")) {
           m.put("lat", loc.optDouble("lat")).put("lon", loc.optDouble("lon")).put("acc", loc.optInt("acc"));
@@ -967,6 +1004,7 @@ public class MesajActivity extends Activity {
   }
 
   void paired(String room) {
+    root.postDelayed(this::welcome, 2500);
     getSharedPreferences("mesaj", 0).edit().putString("oda", room).remove("peerF2").apply();
     pairing = null;
     endDemo();
@@ -1027,7 +1065,7 @@ public class MesajActivity extends Activity {
     String t = input.getText().toString().trim();
     if (t.isEmpty()) return;
     try {
-      if (edit >= 0) { list.getJSONObject(edit).put("text", t); save(); input.setText(""); cancel(); render(); return; }
+      if (edit >= 0) { list.getJSONObject(edit).put("text", t).put("edited", System.currentTimeMillis()); save(); input.setText(""); cancel(); render(); return; }
       JSONObject m = new JSONObject().put("text", t).put("ts", System.currentTimeMillis());
       if (reply != null) m.put("reply", reply);
       input.setText("");
@@ -1347,6 +1385,54 @@ public class MesajActivity extends Activity {
     if (overlay != null) close(); else super.onBackPressed();
   }
 
+  private float downX, downY;
+  private long downAt;
+  private boolean swipeable;
+  private Yaprak petals;
+
+  /** Sağdan sola kaydırma: yapraklardan kalp ve albüm. */
+  @Override public boolean dispatchTouchEvent(MotionEvent e) {
+    int act = e.getActionMasked();
+    if (act == MotionEvent.ACTION_DOWN) {
+      Rect area = new Rect();
+      swipeable = petals == null && scroll != null && scroll.getGlobalVisibleRect(area) && area.contains((int) e.getRawX(), (int) e.getRawY())
+          && overlay == null && stickers.getVisibility() != View.VISIBLE && recBar.getVisibility() != View.VISIBLE
+          && !arama.fullScreen() && (pairing == null || !pairing.active());
+      downX = e.getX(); downY = e.getY(); downAt = e.getEventTime();
+    } else if (petals != null && petals.dragging()) {
+      float far = (downX - e.getX()) / (root.getWidth() * .22f);
+      petals.pull(far);
+      if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL || act == MotionEvent.ACTION_POINTER_DOWN) {
+        boolean go = act == MotionEvent.ACTION_UP && (far > .6f || far > .3f && e.getEventTime() - downAt < 350);
+        petals.release(go);
+        if (!go) blur(false);
+      }
+      return true;
+    } else if (act == MotionEvent.ACTION_MOVE && swipeable) {
+      float dx = e.getX() - downX, dy = Math.abs(e.getY() - downY);
+      if (dx > px(14) || dy > px(24) && dy > Math.abs(dx) * 1.2f) swipeable = false;
+      else if (dx < -px(18) && -dx > dy * 1.4f) {
+        swipeable = false;
+        MotionEvent cancel = MotionEvent.obtain(e);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
+        petals = new Yaprak(this);
+        petals.setElevation(px(60));
+        root.addView(petals, -1, -1);
+        blur(true);
+        return true;
+      }
+    } else if (petals != null) return true; // animasyon sürerken dokunma geçmesin
+    return super.dispatchTouchEvent(e);
+  }
+
+  void petalsDone(Yaprak v) {
+    root.removeView(v);
+    if (petals == v) petals = null;
+  }
+
   void menu(Bubble v, int i) { panels.message(v, i, list.optJSONObject(i)); }
 
   @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -1373,7 +1459,7 @@ public class MesajActivity extends Activity {
         byte[] buf = new byte[65536];
         for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
       } catch (IOException e) { say("Şarkı açılamadı"); return; }
-      if (song != null) { song.release(); song = null; }
+      Muzik.get(this).customPicked();
       music();
       return;
     }
@@ -1386,7 +1472,7 @@ public class MesajActivity extends Activity {
             .compress(Bitmap.CompressFormat.JPEG, 85, out);
       } catch (Exception e) { say("Fotoğraf açılamadı"); return; }
       publishProfile();
-      profile();
+      if (welcoming) panels.welcomePhoto(); else profile();
       return;
     }
     try {
@@ -1413,6 +1499,7 @@ public class MesajActivity extends Activity {
   }
 
   void close() {
+    welcoming = false;
     if (tone != null) { tone.release(); tone = null; }
     if (pulse != null) { pulse.cancel(); pulse = null; mic(true); }
     if (film != null) {
@@ -1632,7 +1719,7 @@ public class MesajActivity extends Activity {
     sendVideo(file.getPath());
   }
 
-  void watch(String path, boolean mirrored) { Goruntule.video(this, path, mirrored); }
+  void watch(String path, boolean mirrored) { Muzik.get(this).hush(); Goruntule.video(this, path, mirrored); }
 
   void gifts() {
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
@@ -1916,25 +2003,19 @@ public class MesajActivity extends Activity {
     }
   }
 
-  MediaPlayer song;
-
   void pickSong() { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("audio/*"), 6); }
 
-  void music() {
-    if (song != null) {
-      if (song.isPlaying()) { song.pause(); say("Müzik durdu"); } else { song.start(); say("Müzik çalıyor"); }
-      return;
+  void music() { MuzikKutusu.open(this); }
+
+  /** Karşının JAM açtığı şarkı. */
+  private void jamIn() {
+    if (sync == null) return;
+    Muzik m = Muzik.get(this);
+    boolean started = m.receive(sync.peerMusic(), hasWindowFocus() && !arama.active());
+    if (started) {
+      say("🎵 Sevgilin müzik açtı");
+      if (overlay == null && input.getText().length() == 0 && !input.hasFocus()) music();
     }
-    File f = new File(getFilesDir(), "music");
-    if (!f.exists()) { pickSong(); return; }
-    try {
-      song = new MediaPlayer();
-      song.setDataSource(f.getPath());
-      song.setLooping(true);
-      song.prepare();
-      song.start();
-      say("Müzik çalıyor · değiştirmek için basılı tut");
-    } catch (IOException e) { song.release(); song = null; f.delete(); pickSong(); }
   }
 
   static String callLabel(JSONObject call) {
@@ -1966,7 +2047,7 @@ public class MesajActivity extends Activity {
       msg = m;
       if (m.has("stk")) sticker = BitmapFactory.decodeFile(m.optString("stk"));
       text = m.optString("text");
-      time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
+      time = (m.has("edited") ? "düzenlendi · " : "") + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
       quote = m.optString("reply");
       String a = theirsOf(m), b = mineOf(m);
       emoji = a.equals(b) ? b : a + b;
@@ -2062,9 +2143,11 @@ public class MesajActivity extends Activity {
           .setIncludePad(false).setLineSpacing(22.275f * u - tp.getFontSpacing(), 1).build();
       float wide = 0;
       for (int i = 0; i < layout.getLineCount(); i++) wide = Math.max(wide, layout.getLineWidth(i));
-      float end = layout.getLineWidth(layout.getLineCount() - 1) + 62 * u;
+      p.setTypeface(medium); p.setTextSize(11.5f * u);
+      float meta = 62 * u + Math.max(0, p.measureText(time) - p.measureText("00:00"));
+      float end = layout.getLineWidth(layout.getLineCount() - 1) + meta;
       boolean fits = end <= max;
-      float w = Math.max(wide, fits ? end : 62 * u);
+      float w = Math.max(wide, fits ? end : meta);
       if (!quote.isEmpty()) w = Math.max(w, Math.min(max, tp.measureText(quote) * 13.5f / 16.5f + 22 * u));
       setMeasuredDimension((int) Math.ceil(w) + px(32),
           layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(47)) + extra());
