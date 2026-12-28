@@ -478,20 +478,52 @@ final class Paneller {
       {"🎉 Eğlence", "🔥 ✨ 🎉 🎀 ⭐ 🍓 🧸 🌈 🎈 🎂 🍫 🍭 🧁 ☕ 🎁 💎 👑 🦄"},
       {"🌸 Doğa", "🌸 🌹 🌷 🌻 🍀 🦋 🐱 🐶 🐰 🐼 🐻 🦊 🐥 🌙 ☀️ 🌊"}};
 
+  /** Parlak, beyaz kenarlı zemin; seçiliyse vurgu renginde. */
+  private GradientDrawable glossy(float radius, boolean on) {
+    GradientDrawable g = on ? ui.grad(radius, Ui.mix(ui.accent, Color.WHITE, .35f), ui.accent)
+        : ui.grad(radius, Ui.mix(ui.surf, Color.WHITE, Color.luminance(ui.surf) < .2f ? .1f : .75f), Ui.mix(ui.surf, ui.accent, .14f));
+    g.setStroke(px(1.6f), on ? 0xCCFFFFFF : Ui.mix(ui.surf, ui.accent, .4f));
+    return g;
+  }
+
+  /** Kalp atışı gibi büyüyüp küçülür; görünüm kapanınca durur. */
+  private void beat(View v, long delay) {
+    android.animation.ObjectAnimator o = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1, 1.12f, 1, 1.08f, 1),
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1, 1.12f, 1, 1.08f, 1));
+    o.setDuration(1400);
+    o.setStartDelay(600 + delay);
+    o.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      @Override public void onViewAttachedToWindow(View x) { o.start(); }
+      @Override public void onViewDetachedFromWindow(View x) { o.cancel(); }
+    });
+    if (v.isAttachedToWindow()) o.start();
+  }
+
   void emojis() {
     LinearLayout col = sheet();
     android.content.SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
-    title(col, "Tepki emojileri", "Hızlı tepkilerini, çift dokunmayı ve patlamayı seç.");
+    TextView badge = ui.center("💞", 34, Color.BLACK, ui.bold);
+    badge.setBackground(glossy(99, false));
+    badge.setElevation(px(8));
+    col.addView(badge, Ui.lp(px(74), px(74), 0, 0, 0, 0));
+    beat(badge, 0);
+    title(col, "Tepki emojileri", "Sana özel tepkiler 💕");
     int[] target = {7}; // 0..6 hızlı tepki, 7 çift dokunma
 
     LinearLayout preview = new LinearLayout(a);
     preview.setOrientation(LinearLayout.VERTICAL);
     preview.setGravity(Gravity.CENTER_HORIZONTAL);
-    preview.setBackground(ui.pill(soft(.35f), 26, 0));
+    GradientDrawable stage = ui.grad(30, Ui.mix(ui.surf, ui.accent, .1f), Ui.mix(ui.surf, ui.accent, .34f));
+    stage.setStroke(px(2), Color.WHITE);
+    preview.setBackground(stage);
+    preview.setElevation(px(5));
     preview.setPadding(px(10), px(14), px(10), px(12));
     LinearLayout bar = new LinearLayout(a);
     bar.setGravity(Gravity.CENTER);
-    bar.setBackground(card(99));
+    bar.setBackground(glossy(99, false));
+    bar.setElevation(px(6));
     bar.setPadding(px(6), px(6), px(6), px(6));
     TextView[] slots = new TextView[8];
     for (int i = 0; i < 7; i++) {
@@ -502,7 +534,8 @@ final class Paneller {
     LinearLayout bubble = new LinearLayout(a);
     bubble.setGravity(Gravity.CENTER_VERTICAL);
     TextView sample = ui.label("Seni çok seviyorum 💕", 15, Color.WHITE, ui.semi);
-    sample.setBackground(ui.pill(ui.accent, 20, 0));
+    sample.setBackground(glossy(22, true));
+    sample.setElevation(px(4));
     sample.setPadding(px(16), px(12), px(16), px(12));
     bubble.addView(sample, -2, -2);
     slots[7] = ui.center("", 22, Color.BLACK, Typeface.DEFAULT);
@@ -516,7 +549,8 @@ final class Paneller {
       String[] q = a.quick();
       for (int i = 0; i < 8; i++) {
         slots[i].setText(i < 7 ? q[i] : sp.getString("dbl", "💗"));
-        slots[i].setBackground(ui.pill(target[0] == i ? Ui.alpha(ui.accent, .4f) : i == 7 ? ui.surf : Color.TRANSPARENT, 99, target[0] == i ? ui.accent : 0));
+        slots[i].setBackground(target[0] == i ? glossy(99, true) : i == 7 ? glossy(99, false) : null);
+        slots[i].setElevation(target[0] == i ? px(6) : 0);
       }
       hint.setText(target[0] == 7 ? "Çift dokunma tepkisini seçiyorsun, aşağıdan bir emoji seç"
           : (target[0] + 1) + ". hızlı tepkiyi seçiyorsun, aşağıdan bir emoji seç");
@@ -552,14 +586,15 @@ final class Paneller {
     java.util.function.IntConsumer show = cat -> {
       for (int i = 0; i < names.length; i++) {
         names[i].setTextColor(i == cat ? Color.WHITE : ui.fg);
-        names[i].setBackground(ui.pill(i == cat ? ui.accent : soft(.35f), 99, 0));
+        names[i].setBackground(glossy(99, i == cat));
       }
       grid.removeAllViews();
       String[] list = CATS[cat][1].split(" ");
       for (int k = 0; k < list.length; k++) {
         String em = list[k];
         TextView t = ui.center(em, 26, Color.BLACK, Typeface.DEFAULT);
-        t.setBackground(ui.pill(ui.surf, 16, 0));
+        t.setBackground(glossy(18, false));
+        t.setElevation(px(3));
         Ui.press(t);
         t.setOnClickListener(v -> assign.accept(em));
         GridLayout.LayoutParams l = new GridLayout.LayoutParams();
@@ -584,11 +619,12 @@ final class Paneller {
     input.setTextSize(0, 15 * ui.u);
     input.setTextColor(ui.fg);
     input.setHintTextColor(Ui.alpha(ui.fg, .5f));
-    input.setBackground(ui.pill(ui.surf, 16, 0));
+    input.setBackground(glossy(99, false));
     input.setPadding(px(14), 0, px(14), 0);
     own.addView(input, new LinearLayout.LayoutParams(0, px(46), 1));
     TextView add = ui.center("Ekle", 14, Color.WHITE, ui.bold);
-    add.setBackground(ui.pill(ui.accent, 16, 0));
+    add.setBackground(glossy(99, true));
+    add.setElevation(px(4));
     add.setOnClickListener(v -> {
       String s = input.getText().toString().trim();
       if (s.isEmpty() || s.codePointAt(0) < 0x2190) { a.say("Bir emoji yaz"); return; }
@@ -603,19 +639,25 @@ final class Paneller {
     col.addView(own, Ui.lp(-1, -2, 0, px(10), 0, 0));
 
     col.addView(ui.label("Patlama animasyonu", 14, ui.accent, ui.bold), Ui.lp(-1, -2, 0, px(16), 0, px(8)));
-    LinearLayout effects = new LinearLayout(a);
-    HorizontalScrollView fxScroll = new HorizontalScrollView(a);
-    fxScroll.setHorizontalScrollBarEnabled(false);
-    fxScroll.addView(effects);
-    col.addView(fxScroll, -1, -2);
+    GridLayout effects = new GridLayout(a); // bütün patlamalar üçlü ızgarada
+    effects.setColumnCount(3);
+    col.addView(effects, -2, -2);
     TextView[] cards = new TextView[Patlama.FX.length];
     Runnable mark = () -> {
-      for (int i = 0; i < cards.length; i++)
-        cards[i].setBackground(ui.pill(soft(.35f), 22, Patlama.FX[i][0].equals(Patlama.chosen(a)) ? ui.accent : 0));
+      for (int i = 0; i < cards.length; i++) {
+        boolean on = Patlama.FX[i][0].equals(Patlama.chosen(a));
+        String[] fx = Patlama.FX[i];
+        android.text.SpannableString face = new android.text.SpannableString(fx[1] + "\n" + fx[2] + (on ? " ✓" : ""));
+        face.setSpan(new android.text.style.RelativeSizeSpan(2.1f), 0, fx[1].length(), 0);
+        cards[i].setText(face);
+        cards[i].setTextColor(on ? Color.WHITE : ui.fg);
+        cards[i].setBackground(glossy(24, on));
+      }
     };
     for (int i = 0; i < cards.length; i++) {
       String[] fx = Patlama.FX[i];
-      cards[i] = ui.center(fx[1] + "\n" + fx[2], 13.5f, ui.fg, ui.bold);
+      cards[i] = ui.center("", 12.5f, ui.fg, ui.bold);
+      cards[i].setElevation(px(4));
       Ui.press(cards[i]);
       cards[i].setOnClickListener(v -> {
         sp.edit().putString("boom", fx[0]).apply();
@@ -623,7 +665,12 @@ final class Paneller {
         float[] at = a.inRoot(v, v.getWidth() / 2f, -px(40));
         Patlama.burst(a, at[0], at[1], sp.getString("dbl", "💗"));
       });
-      effects.addView(cards[i], Ui.lp(px(96), px(84), 0, 0, px(10), 0));
+      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+      l.width = px(108);
+      l.height = px(96);
+      l.setMargins(px(5), px(5), px(5), px(5));
+      effects.addView(cards[i], l);
+      ui.enter(cards[i], 0, 18, .7f, 420, i * 35);
     }
     col.addView(link("Varsayılana dön", () -> {
       sp.edit().remove("quick").remove("dbl").remove("boom").apply();

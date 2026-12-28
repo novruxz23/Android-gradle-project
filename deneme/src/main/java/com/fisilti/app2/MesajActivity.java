@@ -58,15 +58,13 @@ public class MesajActivity extends Activity {
   FrameLayout bar, recBar, stickers;
   final List<View> icons = new ArrayList<>();
   static Uri shotUri;
-  MediaRecorder rec;
+  Kayit kayit;
+  KayitKutusu kutu;
   MediaPlayer player;
   String recPath, playing;
-  boolean paused;
   long ms;
   final ArrayList<Integer> amps = new ArrayList<>();
   final Handler handler = new Handler(Looper.getMainLooper());
-  TextView clock;
-  View wave;
 
   int px(float v) { return Math.round(v * u); }
 
@@ -203,34 +201,9 @@ public class MesajActivity extends Activity {
     col.addView(bar, -1, px(72));
     recBar = new FrameLayout(this);
     recBar.setVisibility(View.GONE);
-    View tape = new View(this);
-    tape.setBackground(new Cubuk(Cubuk.KAYIT, MINE[tema], SURF[tema]));
-    recBar.addView(tape, -1, -1);
-    clock = label("0:00", 14, 0xFF7A1D4A, semi);
-    place(recBar, clock, 83, 28, 50, 22);
-    wave = new View(this) {
-      final Paint p = new Paint(1);
-      @Override protected void onDraw(Canvas c) {
-        boolean dark = Color.luminance(SURF[tema]) < .2f;
-        int ink = dark ? Ui.mix(MINE[tema], Color.WHITE, .55f) : Ui.mix(MINE[tema], Color.BLACK, .18f);
-        float mid = getHeight() / 2f, level = amps.isEmpty() || paused ? 0 : amps.get(amps.size() - 1) / 99f;
-        p.setColor(0xFFFF4D6A);
-        p.setAlpha(70);
-        c.drawCircle(12 * u, mid, (5 + 16 * level) * u, p); // ses yükseldikçe büyüyen halka
-        for (int i = 0; i < 30; i++) { // en yeni çubuk sağda, eskiler sola kayıp solar
-          int at = amps.size() - 1 - i;
-          float h = (3 + (at >= 0 ? amps.get(at) * .41f : 0)) * u, x = getWidth() - (i + 1) * 3.8f * u;
-          p.setColor(ink);
-          p.setAlpha(at >= 0 ? 255 - i * 6 : 60);
-          c.drawRoundRect(new RectF(x, mid - h / 2, x + 2.4f * u, mid + h / 2), 1.2f * u, 1.2f * u, p);
-        }
-      }
-    };
-    place(recBar, wave, 60, 16, 192, 44);
-    at(recBar, tap(() -> finishRecord(false)), px(19), px(18), px(40), px(40));
-    at(recBar, tap(() -> { if (rec == null) return; paused = !paused; if (paused) rec.pause(); else rec.resume(); }), px(261), px(18), px(40), px(40));
-    at(recBar, tap(() -> finishRecord(true)), px(310), px(17), px(64), px(43));
-    col.addView(recBar, -1, px(72));
+    kutu = new KayitKutusu(this);
+    recBar.addView(kutu, -1, -1);
+    col.addView(recBar, -1, px(176));
     // mesajlar alt kenara bağlı kalsın: klavye açılıp kapanırken liste de çubukla birlikte kayar
     scroll.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
       int shrunk = (ob - ot) - (b2 - t);
@@ -540,15 +513,17 @@ public class MesajActivity extends Activity {
     icons.add(v);
   }
 
-  String length(long t) { return String.format(Locale.US, "%d:%02d", t / 60000, t / 1000 % 60); }
+  static String length(long t) { return String.format(Locale.US, "%d:%02d", t / 60000, t / 1000 % 60); }
 
   final Runnable tick = new Runnable() {
     public void run() {
-      if (rec == null) return;
-      if (!paused) { ms += 80; amps.add(loudness(rec.getMaxAmplitude())); }
-      clock.setText(length(ms));
-      wave.invalidate();
-      handler.postDelayed(this, 80);
+      if (kayit == null) return;
+      if (!kayit.paused()) {
+        ms = kayit.millis();
+        amps.add((int) (kayit.level() * 99));
+        kutu.sampleAt = android.os.SystemClock.uptimeMillis();
+      }
+      handler.postDelayed(this, 70);
     }
   };
 
@@ -557,34 +532,26 @@ public class MesajActivity extends Activity {
       requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
       return;
     }
+    if (kayit != null) return;
     stickers.setVisibility(View.GONE);
+    stopPlay();
     recPath = new File(getFilesDir(), System.currentTimeMillis() + ".m4a").getPath();
-    try {
-      rec = new MediaRecorder();
-      rec.setAudioSource(MediaRecorder.AudioSource.MIC);
-      rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
-      rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-      rec.setAudioSamplingRate(44100);
-      rec.setAudioEncodingBitRate(48000);
-      rec.setOutputFile(recPath);
-      rec.prepare();
-      rec.start();
-    } catch (Exception e) { rec.release(); rec = null; return; }
-    ms = 0; paused = false; amps.clear();
+    Kayit next = new Kayit(new File(recPath));
+    if (!next.start()) { say("Mikrofon açılamadı"); return; }
+    kayit = next;
+    ms = 0; amps.clear();
     bar.setVisibility(View.GONE); recBar.setVisibility(View.VISIBLE);
+    kutu.invalidate();
     handler.post(tick);
   }
 
-  /** 0-99: sessizlik düz çizgi, normal konuşma uzun çubuk (desibel ölçeği). */
-  static int loudness(int amplitude) {
-    double db = 20 * Math.log10(Math.max(1, amplitude) / 32767.0);
-    return (int) (99 * Math.pow(Math.max(0, Math.min(1, (db + 42) / 32)), 1.6));
-  }
-
   void finishRecord(boolean keep) {
-    if (rec == null) return;
-    try { rec.stop(); } catch (RuntimeException e) { keep = false; }
-    rec.release(); rec = null;
+    if (kayit == null) return;
+    handler.removeCallbacks(tick);
+    ms = kayit.millis();
+    boolean ok = kayit.stop();
+    kayit = null;
+    if (!ok && keep) { say("Ses kaydedilemedi"); keep = false; }
     recBar.setVisibility(View.GONE); bar.setVisibility(View.VISIBLE);
     if (!keep) { new File(recPath).delete(); return; }
     StringBuilder w = new StringBuilder();

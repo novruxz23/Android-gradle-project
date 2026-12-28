@@ -12,12 +12,14 @@ import java.util.Random;
 /** Tepki animasyonları, web'deki altı patlama çeşidi ve mesaja uçan emoji. */
 final class Patlama extends View {
   static final String[][] FX = {{"gum", "💥", "Güm"}, {"klasik", "✨", "Patlama"}, {"yagmur", "🌧", "Yağmur"},
-      {"fisek", "🎆", "Havai fişek"}, {"balon", "🎈", "Balon"}, {"girdap", "🌀", "Girdap"}};
+      {"fisek", "🎆", "Havai fişek"}, {"balon", "🎈", "Balon"}, {"girdap", "🌀", "Girdap"},
+      {"kalp", "💞", "Dev kalp"}, {"fiskiye", "⛲", "Fıskiye"}, {"konfeti", "🎊", "Konfeti"},
+      {"meteor", "☄️", "Meteor"}, {"yorunge", "🪐", "Yörünge"}, {"dalga", "🌊", "Dalga"}};
 
   private final Paint p = new Paint(1);
   private final String emoji, kind;
   private final float u, x, y, tx, ty, grow;
-  private final float[][] r = new float[40][3];
+  private final float[][] r = new float[96][3];
   private final int accent;
   private float ms;
 
@@ -42,7 +44,14 @@ final class Patlama extends View {
     String kind = chosen(a);
     float w = a.root.getWidth(), h = a.root.getHeight();
     float cx = Math.max(90 * a.u, Math.min(w - 90 * a.u, x)), cy = Math.max(130 * a.u, Math.min(h - 130 * a.u, y));
-    int length = kind.equals("yagmur") ? 2450 : kind.equals("balon") ? 2750 : kind.equals("fisek") ? 2100 : kind.equals("girdap") ? 2050 : 1600;
+    int length;
+    switch (kind) {
+      case "yagmur": length = 2450; break;
+      case "balon": length = 2750; break;
+      case "kalp": case "fiskiye": case "konfeti": length = 2300; break;
+      case "fisek": case "girdap": case "meteor": case "yorunge": case "dalga": length = 2100; break;
+      default: length = 1600;
+    }
     new Patlama(a, emoji, kind, cx, cy, cx, cy, 1).run(length, null);
     a.root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
     if (kind.equals("gum")) a.shake();
@@ -185,6 +194,97 @@ final class Patlama extends View {
           }
           play(c, 42 * u, (ms - i * 16) / 900, EASE_IN, f);
         }
+        break;
+      case "kalp": { // emojiler dev bir kalp olur, atar, dağılır
+        float form = OUT.getInterpolation(Math.min(1, ms / 550)), leave = Math.max(0, (ms - 1600) / 700);
+        float beat = ms > 550 && ms < 1600 ? (float) Math.pow(Math.abs(Math.sin((ms - 550) / 525 * Math.PI)), 3) * .13f : 0;
+        float cy = Math.max(170 * u, Math.min(H - 170 * u, y)), cx = W / 2;
+        for (int i = 0; i < 26; i++) {
+          double t = i * Math.PI * 2 / 26;
+          float hx = (float) (16 * Math.pow(Math.sin(t), 3)) * 9.4f * u;
+          float hy = (float) -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 9.4f * u;
+          float grow2 = form * (1 + beat + leave * 1.1f);
+          draw(c, x + (cx + hx * grow2 - x) * form, y + (cy + hy * grow2 - y) * form, 32 * u * (1 + beat), 1 - leave, leave * (r[i][0] * 160 - 80));
+        }
+        draw(c, cx, cy, 110 * u * form * (1 + beat * 2), 1 - leave, 0);
+        break;
+      }
+      case "fiskiye": // basılan yerden fışkırır, yer çekimiyle dökülür
+        for (int i = 0; i < 44; i++) {
+          float t = (ms - i * 22) / 1200;
+          if (t <= 0 || t >= 1) continue;
+          float vx = (r[i][0] - .5f) * 340 * u, vy = -(380 + r[i][1] * 300) * u;
+          draw(c, x + vx * t, y + vy * t + 760 * u * t * t, (26 + r[i][2] * 24) * u, Math.min(1, (1 - t) * 3), (r[i][0] - .5f) * 540 * t);
+        }
+        hero(c, 90, 0);
+        break;
+      case "konfeti": { // renkli kâğıtlar ve emojiler iki alt köşeden fırlar
+        int[] colors = {accent, 0xFFFFD166, 0xFF7BDFF2, 0xFFB794F6, 0xFFFF8FAB, 0xFF80ED99};
+        for (int i = 0; i < 96; i++) {
+          float t = (ms - r[i][2] * 200) / 2000;
+          if (t <= 0 || t >= 1) continue;
+          boolean left = i % 2 == 0;
+          float go = 1 - (float) Math.pow(1 - t, 3);
+          float px = (left ? -20 * u : W + 20 * u) + (left ? 1 : -1) * r[i][0] * W * .95f * go;
+          float py = H * .88f - (.25f + r[i][1] * .65f) * H * go + H * .75f * t * t;
+          if (i % 8 == 0) { draw(c, px, py, 38 * u, 1 - t * t * t, t * 360); continue; }
+          p.setStyle(Paint.Style.FILL);
+          p.setColor(colors[i % colors.length]);
+          p.setAlpha((int) (255 * (1 - t * t * t)));
+          c.save();
+          c.translate(px, py);
+          c.rotate(t * (400 + r[i][0] * 500));
+          c.scale(1, (float) Math.abs(Math.cos(t * 14 + i))); // kâğıt dönerken incelir
+          c.drawRoundRect(-5 * u, -8 * u, 5 * u, 8 * u, 2 * u, 2 * u, p);
+          c.restore();
+        }
+        hero(c, 110, 100);
+        break;
+      }
+      case "meteor": // üstten kuyruklu emojiler yağıp tek noktaya çarpar
+        for (int i = 0; i < 9; i++) {
+          float t = (ms - i * 85) / 520;
+          if (t <= 0) continue;
+          float sx = i % 2 == 0 ? -60 * u : W + 60 * u, sy = r[i][0] * H * .35f - 40 * u;
+          if (t < 1) {
+            for (int tail = 5; tail >= 0; tail--) {
+              float q = EASE_IN.getInterpolation(Math.max(0, t - tail * .055f));
+              draw(c, sx + (x - sx) * q, sy + (y - sy) * q, (46 - tail * 5) * u, 1 - tail * .17f, 0);
+            }
+          } else ring(c, x, y, i * 85 + 520);
+        }
+        for (int i = 0; i < 16; i++) {
+          float an = (float) (i * Math.PI * 2 / 16), d = (90 + r[i][1] * 120) * u;
+          play(c, 30 * u, (ms - 1150) / 850, OUT, k(0, x, y, .3f, 1, 0), k(1, x + (float) Math.cos(an) * d, y + (float) Math.sin(an) * d, 1, 0, r[i][2] * 120 - 60));
+        }
+        hero(c, 150, 640);
+        break;
+      case "yorunge": { // gezegen gibi iki halkada döner, sonra uzaya savrulur
+        float in = OUT.getInterpolation(Math.min(1, ms / 450)), leave = Math.max(0, (ms - 1500) / 600);
+        for (int i = 0; i < 24; i++) {
+          boolean outer = i >= 12;
+          float an = (float) (i % 12 * Math.PI * 2 / 12) + (outer ? -1 : 1) * ms / 260;
+          float reach = (outer ? 150 : 95) * u * in * (1 + leave * leave * 2.5f), tilt = outer ? .55f : -.55f;
+          float ex = (float) Math.cos(an) * reach, ey = (float) Math.sin(an) * reach * .38f, depth = (float) Math.sin(an);
+          draw(c, x + ex * (float) Math.cos(tilt) - ey * (float) Math.sin(tilt), y + ex * (float) Math.sin(tilt) + ey * (float) Math.cos(tilt),
+              (30 + 10 * depth) * u, (1 - leave) * (.75f + .25f * depth), 0);
+        }
+        draw(c, x, y, (100 + 8 * (float) Math.sin(ms / 90)) * u * in, 1 - leave, 0);
+        break;
+      }
+      case "dalga": // merkezden iç içe emoji halkaları yayılır
+        for (int ringNo = 0; ringNo < 4; ringNo++) {
+          float t = (ms - ringNo * 240) / 1200;
+          if (t <= 0 || t >= 1) continue;
+          int n = 8 + ringNo * 4;
+          float reach = 230 * u * OUT.getInterpolation(t);
+          for (int i = 0; i < n; i++) {
+            float an = (float) (i * Math.PI * 2 / n) + ringNo * .3f;
+            draw(c, x + (float) Math.cos(an) * reach, y + (float) Math.sin(an) * reach, (22 + 20 * t) * u, 1 - t * t, 0);
+          }
+          ring(c, x, y, ringNo * 240);
+        }
+        hero(c, 120, 0);
         break;
       default: // güm
         hero(c, 190, 0);
