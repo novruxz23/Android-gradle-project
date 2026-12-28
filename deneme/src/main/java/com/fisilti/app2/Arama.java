@@ -63,7 +63,7 @@ final class Arama {
     final List<IceCandidate> early = new ArrayList<>();
     int seq;
     FrameLayout view, avatar;
-    LinearLayout middle, buttons;
+    LinearLayout middle, buttons, pills;
     TextView status, name, topName, mutedPill, sharePill;
     View minimize;
     SurfaceViewRenderer local, far, mine;
@@ -460,7 +460,19 @@ final class Arama {
   private boolean mirror() { return !c.back && a.getSharedPreferences("mesaj", 0).getBoolean("ayna", true); }
 
   private void screen(String text) {
-    c.view = new FrameLayout(a);
+    c.view = new FrameLayout(a) {
+      private boolean swallow;
+      @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+          swallow = hidden; // gizliyken ilk dokunuş yalnız düğmeleri geri getirir
+          controls(true);
+        }
+        if (swallow) return true;
+        boolean used = super.dispatchTouchEvent(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_UP) controls(true);
+        return used;
+      }
+    };
     c.view.setBackground(background());
     c.view.setClickable(true);
     c.far = renderer(false);
@@ -517,7 +529,7 @@ final class Arama {
     c.minimize = mini;
     c.view.addView(mini, Ui.at(px(14), px(16), px(44), px(44)));
 
-    LinearLayout pills = new LinearLayout(a);
+    LinearLayout pills = c.pills = new LinearLayout(a);
     pills.setOrientation(LinearLayout.VERTICAL);
     pills.setGravity(Gravity.CENTER_HORIZONTAL);
     c.mutedPill = pill(0x99000000, "");
@@ -683,6 +695,27 @@ final class Arama {
     if (c.mini) miniSize();
     arrange();
     if (c.pip) a.pipShape(pipRatio());
+    boolean can = (video || dual) && c.live && !small;
+    if (can != hideable) { hideable = can; controls(true); }
+  }
+
+  private boolean hideable, hidden;
+  private final Runnable hide = () -> controls(false);
+
+  /** Görüntülü aramada düğmeler 2 saniye sonra gizlenir; ekrana dokununca geri gelir. */
+  private void controls(boolean show) {
+    a.handler.removeCallbacks(hide);
+    if (c == null || c.view == null) return;
+    hidden = !show && hideable;
+    fade(c.buttons, px(14));
+    fade(c.topName, -px(10));
+    fade(c.minimize, -px(10));
+    fade(c.pills, 0);
+    if (show && hideable) a.handler.postDelayed(hide, 2000);
+  }
+
+  private void fade(View v, int away) {
+    v.animate().alpha(hidden ? 0 : 1).translationY(hidden ? away : 0).setDuration(hidden ? 300 : 160).start();
   }
 
   private void place(FrameLayout box, SurfaceViewRenderer r, boolean screen, int x, int y, int w, int h) {
@@ -892,6 +925,8 @@ final class Arama {
   private void close(String status) {
     Call x = c;
     if (x == null) return;
+    a.handler.removeCallbacks(hide);
+    hideable = hidden = false;
     if (x.out) record(status, x.live ? (SystemClock.elapsedRealtime() - x.since) / 1000 : 0);
     if (x.sharing) { x.sharing = false; if (x.screenCapturer != null) { try { x.screenCapturer.stopCapture(); } catch (Exception e) { } x.screenCapturer.dispose(); } }
     ENDED.add(x.id);

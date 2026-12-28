@@ -207,7 +207,7 @@ final class MuzikKutusu {
   }
 
   /** Dolu SVG simge. */
-  private static final class Fill extends Drawable {
+  static final class Fill extends Drawable {
     private final Path path;
     private final Paint p = new Paint(1);
     private final int size;

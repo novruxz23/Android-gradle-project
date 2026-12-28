@@ -10,6 +10,11 @@ import java.io.*;
 final class CikartmaYap {
   private static final int SIZE = 320;
   private static final String[] SHAPES = {"Köşeli", "Daire", "Kalp", "Yıldız", "Çiçek", "Bulut", "Serbest"};
+  private static final String[] ICONS = {"M5 5h14v14H5z", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+      "M12 21l-1.4-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.2z",
+      "M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.2 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z",
+      "M12 2a3.5 3.5 0 0 1 3.3 2.4 3.5 3.5 0 0 1 4.3 4.3A3.5 3.5 0 0 1 19.6 15.3 3.5 3.5 0 0 1 15.3 19.6 3.5 3.5 0 0 1 8.7 19.6 3.5 3.5 0 0 1 4.4 15.3 3.5 3.5 0 0 1 4.4 8.7 3.5 3.5 0 0 1 8.7 4.4 3.5 3.5 0 0 1 12 2z",
+      "M7 19a4.5 4.5 0 0 1-.8-8.9A6 6 0 0 1 17.7 9 5 5 0 0 1 17 19z", "M3 3h18v18H3z"};
   private static final int[] COLORS = {0xFFE8438F, 0xFFFFFFFF, 0xFF222222, 0xFF3A86FF, 0xFFFFB703};
 
   private final MesajActivity a;
@@ -54,14 +59,14 @@ final class CikartmaYap {
     col.addView(stage, side, side);
 
     LinearLayout shapes = new LinearLayout(a);
-    TextView[] picks = new TextView[SHAPES.length];
+    ImageView[] picks = new ImageView[SHAPES.length];
     for (int i = 0; i < SHAPES.length; i++) {
       int n = i;
-      picks[i] = ui.center(SHAPES[i], 12.5f, ui.fg, ui.bold);
-      picks[i].setPadding(px(13), 0, px(13), 0);
+      picks[i] = new ImageView(a);
+      picks[i].setScaleType(ImageView.ScaleType.CENTER);
+      picks[i].setContentDescription(SHAPES[i]);
       picks[i].setOnClickListener(v -> { shape = n; mark(picks); render(); });
-      Ui.press(picks[i]);
-      shapes.addView(picks[i], Ui.lp(-2, px(38), 0, 0, px(8), 0));
+      shapes.addView(picks[i], Ui.lp(px(48), px(48), px(3), px(5), px(3), px(3)));
     }
     mark(picks);
     HorizontalScrollView hs = new HorizontalScrollView(a);
@@ -117,11 +122,15 @@ final class CikartmaYap {
     ui.enter(stage, 0, 20, .8f, 420, 60);
   }
 
-  private void mark(TextView[] picks) {
+  private void mark(ImageView[] picks) {
     for (int i = 0; i < picks.length; i++) {
       boolean on = i == shape;
-      picks[i].setBackground(ui.pill(on ? ui.accent : ui.soft(.7f), 99, on ? 0 : ui.line));
-      picks[i].setTextColor(on ? Color.WHITE : ui.fg);
+      picks[i].setImageDrawable(new MuzikKutusu.Fill(ICONS[i], on ? ui.accent : Ui.alpha(ui.fg, .55f), px(28)));
+      android.graphics.drawable.GradientDrawable g = ui.pill(ui.soft(.7f), 16, 0);
+      g.setStroke(px(on ? 3 : 1), on ? ui.accent : ui.line);
+      picks[i].setBackground(g);
+      picks[i].animate().translationY(on ? -px(3) : 0).scaleX(on ? 1.08f : 1).scaleY(on ? 1.08f : 1)
+          .setDuration(220).setInterpolator(Ui.spring()).start();
     }
   }
 
@@ -159,7 +168,7 @@ final class CikartmaYap {
   private View stage() {
     return new View(a) {
       final Paint p = new Paint(3);
-      float x, y, gap, angle;
+      float x, y, gap, angle, midX, midY;
       boolean onText;
 
       @Override protected void onDraw(Canvas c) { c.drawBitmap(out, null, new Rect(0, 0, getWidth(), getHeight()), p); }
@@ -171,7 +180,10 @@ final class CikartmaYap {
         if (e.getPointerCount() > 1) {
           float dx = e.getX(1) - e.getX(0), dy = e.getY(1) - e.getY(0);
           float d = (float) Math.hypot(dx, dy), an = (float) Math.toDegrees(Math.atan2(dy, dx));
+          float mx = (e.getX(0) + e.getX(1)) / 2, my = (e.getY(0) + e.getY(1)) / 2;
           if (action == MotionEvent.ACTION_MOVE && gap > 0) {
+            cx += (mx - midX) * k;
+            cy += (my - midY) * k;
             zoom = Math.max(.4f, Math.min(5, zoom * d / gap));
             turn += an - angle;
             turn = ((turn + 540) % 360) - 180;
@@ -181,6 +193,8 @@ final class CikartmaYap {
           }
           gap = action == MotionEvent.ACTION_POINTER_UP ? 0 : d;
           angle = an;
+          midX = mx;
+          midY = my;
           x = Float.NaN; // kalan parmak sıçratmasın
           return true;
         }
