@@ -216,17 +216,17 @@ public class MesajActivity extends Activity {
         float mid = getHeight() / 2f, level = amps.isEmpty() || paused ? 0 : amps.get(amps.size() - 1) / 99f;
         p.setColor(0xFFFF4D6A);
         p.setAlpha(70);
-        c.drawCircle(12 * u, mid, (5 + 13 * level) * u, p); // ses yükseldikçe büyüyen halka
+        c.drawCircle(12 * u, mid, (5 + 16 * level) * u, p); // ses yükseldikçe büyüyen halka
         for (int i = 0; i < 30; i++) { // en yeni çubuk sağda, eskiler sola kayıp solar
           int at = amps.size() - 1 - i;
-          float h = (3 + (at >= 0 ? amps.get(at) * .32f : 0)) * u, x = getWidth() - (i + 1) * 3.8f * u;
+          float h = (3 + (at >= 0 ? amps.get(at) * .41f : 0)) * u, x = getWidth() - (i + 1) * 3.8f * u;
           p.setColor(ink);
           p.setAlpha(at >= 0 ? 255 - i * 6 : 60);
           c.drawRoundRect(new RectF(x, mid - h / 2, x + 2.4f * u, mid + h / 2), 1.2f * u, 1.2f * u, p);
         }
       }
     };
-    place(recBar, wave, 60, 20, 192, 36);
+    place(recBar, wave, 60, 16, 192, 44);
     at(recBar, tap(() -> finishRecord(false)), px(19), px(18), px(40), px(40));
     at(recBar, tap(() -> { if (rec == null) return; paused = !paused; if (paused) rec.pause(); else rec.resume(); }), px(261), px(18), px(40), px(40));
     at(recBar, tap(() -> finishRecord(true)), px(310), px(17), px(64), px(43));
@@ -545,7 +545,7 @@ public class MesajActivity extends Activity {
   final Runnable tick = new Runnable() {
     public void run() {
       if (rec == null) return;
-      if (!paused) { ms += 80; amps.add(Math.min(99, (int) (Math.sqrt(rec.getMaxAmplitude() / 32767.0) * 125))); }
+      if (!paused) { ms += 80; amps.add(loudness(rec.getMaxAmplitude())); }
       clock.setText(length(ms));
       wave.invalidate();
       handler.postDelayed(this, 80);
@@ -573,6 +573,12 @@ public class MesajActivity extends Activity {
     ms = 0; paused = false; amps.clear();
     bar.setVisibility(View.GONE); recBar.setVisibility(View.VISIBLE);
     handler.post(tick);
+  }
+
+  /** 0-99: sessizlik düz çizgi, normal konuşma uzun çubuk (desibel ölçeği). */
+  static int loudness(int amplitude) {
+    double db = 20 * Math.log10(Math.max(1, amplitude) / 32767.0);
+    return (int) (99 * Math.pow(Math.max(0, Math.min(1, (db + 42) / 32)), 1.6));
   }
 
   void finishRecord(boolean keep) {
@@ -694,7 +700,7 @@ public class MesajActivity extends Activity {
         JSONObject m = list.getJSONObject(i);
         String key = m.optString("id");
         if (key.isEmpty()) continue;
-        String path = "messages/" + key, react = m.optString("react");
+        String path = "messages/" + key, react = mineOf(m);
         JSONObject old = sync.docs.optJSONObject(path);
         JSONObject d = old == null ? new JSONObject().put("uid", sync.id).put("ts", m.getLong("ts")).put("text", m.optString("text"))
             .put("reactions", new JSONObject()) : new JSONObject(old.toString());
@@ -711,7 +717,7 @@ public class MesajActivity extends Activity {
         JSONObject r = d.optJSONObject("reactions");
         if (r == null) d.put("reactions", r = new JSONObject());
         String mine = r.optString(sync.id).equals("false") ? "" : r.optString(sync.id);
-        if (!m.optBoolean("peerReact") && !react.equals(mine)) {
+        if (!react.equals(mine)) {
           r.put(sync.id, react.isEmpty() ? (Object) false : react);
           changed = true;
         }
@@ -724,6 +730,26 @@ public class MesajActivity extends Activity {
     } catch (JSONException e) { }
   }
 
+  /** ses~saniye~32 harflik dalga.m4a */
+  static String voiceName(long ms, String wave) {
+    String[] a = wave.split(",");
+    if (a.length < 40) return "ses.m4a";
+    StringBuilder s = new StringBuilder("ses~").append(Math.round(ms / 1000f)).append('~');
+    for (int i = 0; i < 32; i++) {
+      String n = a[i * 40 / 32];
+      s.append(Character.forDigit(n.isEmpty() ? 0 : Math.min(35, Integer.parseInt(n) * 35 / 99), 36));
+    }
+    return s.append(".m4a").toString();
+  }
+
+  static String waveFrom(String name) {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("^ses~\\d+~([0-9a-z]{32})").matcher(name);
+    if (!m.find()) return TextUtils.join(",", Collections.nCopies(40, "30"));
+    StringBuilder w = new StringBuilder();
+    for (int i = 0; i < 40; i++) w.append(Character.digit(m.group(1).charAt(i * 32 / 40), 36) * 99 / 35).append(',');
+    return w.toString();
+  }
+
   /** Fotoğraf, çıkartma ve ses, WebView'li uygulamanın biçimiyle gider. */
   void attach(String path, JSONObject d, JSONObject m) throws JSONException {
     if (m.has("lat")) {
@@ -732,7 +758,7 @@ public class MesajActivity extends Activity {
       return;
     }
     if (m.has("voice")) {
-      d.put("file", new JSONObject().put("name", "ses.m4a").put("type", "audio/mp4").put("size", new File(m.getString("voice")).length()));
+      d.put("file", new JSONObject().put("name", voiceName(m.optLong("dur"), m.optString("wave"))).put("type", "audio/mp4").put("size", new File(m.getString("voice")).length()));
       sync.media.put(path, m.getString("voice"));
       return;
     }
@@ -805,7 +831,7 @@ public class MesajActivity extends Activity {
         length = Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION));
         r.release();
       } catch (Exception e) { }
-      m.put("voice", file).put("dur", length).put("wave", TextUtils.join(",", Collections.nCopies(40, "30")));
+      m.put("voice", file).put("dur", length).put("wave", waveFrom(d.getJSONObject("file").optString("name")));
     } else return false;
     return true;
   }
@@ -919,7 +945,7 @@ public class MesajActivity extends Activity {
         m.put("text", m.has("file") ? "📄 " + m.optString("name") : media ? "" : body(d));
         JSONObject q = d.optJSONObject("reply"), r = d.optJSONObject("reactions");
         if (q != null) m.put("reply", q.optString("t"));
-        m.remove("react"); m.remove("peerReact");
+        m.remove("react"); m.remove("peerReact"); m.remove("peer");
         if (r != null) {
           String mine = r.optString(sync.id), other = "";
           for (Iterator<String> k = r.keys(); k.hasNext(); ) {
@@ -927,7 +953,7 @@ public class MesajActivity extends Activity {
             if (!who.equals(sync.id) && !r.optString(who).equals("false")) other = r.optString(who);
           }
           if (!mine.isEmpty() && !mine.equals("false")) m.put("react", mine);
-          else if (!other.isEmpty()) m.put("react", other).put("peerReact", true);
+          if (!other.isEmpty()) m.put("peer", other);
         }
         if (i == null) fresh.add(m);
         else if (!before.equals(m.toString())) dirty = true;
@@ -1163,9 +1189,13 @@ public class MesajActivity extends Activity {
     if (run != null) v.album(run[0], run[1]);
     GestureDetector g = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent e) { return true; }
-      @Override public boolean onDoubleTap(MotionEvent e) { tapReact(v, i, e.getX(), e.getY()); return true; }
+      @Override public boolean onDoubleTap(MotionEvent e) {
+        if (!v.onChip(e.getX(), e.getY()) && !m.has("call") && !m.has("gift")) tapReact(i);
+        return true;
+      }
       @Override public boolean onSingleTapUp(MotionEvent e) {
-        if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
+        if (v.onChip(e.getX(), e.getY())) pat(i);
+        else if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
         else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
         else if (v.tiles != null) Goruntule.album(MesajActivity.this, v.albumPaths);
@@ -1180,14 +1210,11 @@ public class MesajActivity extends Activity {
         return true;
       }
       @Override public void onLongPress(MotionEvent e) {
-        float h = v.getHeight() - v.extra();
-        if (!v.emoji.isEmpty() && e.getX() > v.getWidth() - px(50) && e.getY() > h - px(18)) {
-          String em = v.emoji;
-          float[] at = inRoot(v, v.getWidth() - px(24), h);
-          v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-          setReaction(i, em);
-          Patlama.burst(MesajActivity.this, at[0], at[1], em);
-        } else menu(v, i);
+        if (!v.onChip(e.getX(), e.getY())) { menu(v, i); return; }
+        String em = mineOf(m).isEmpty() ? firstReaction(m) : mineOf(m);
+        float[] at = inRoot(v, v.chipBox.centerX(), v.chipBox.centerY());
+        setReaction(i, em);
+        Patlama.burst(MesajActivity.this, at[0], at[1], em);
       }
     });
     v.setOnTouchListener((x, e) -> g.onTouchEvent(e));
@@ -1239,36 +1266,61 @@ public class MesajActivity extends Activity {
     return null;
   }
 
+  static String mineOf(JSONObject m) { return m.optBoolean("peerReact") ? "" : m.optString("react"); }
+  static String theirsOf(JSONObject m) { return m.optBoolean("peerReact") ? m.optString("react") : m.optString("peer"); }
+
   /** Tepkiyi koyar (zaten varsa dokunmaz). */
   void setReaction(int i, String emoji) {
     JSONObject m = list.optJSONObject(i);
-    if (m != null && (!emoji.equals(m.optString("react")) || m.has("peerReact"))) react(i, emoji);
+    if (m != null && !emoji.equals(mineOf(m))) react(i, emoji);
   }
 
-  /** Çift dokunuş: emoji dokunulan yerden mesajın altına uçar; aynısı varsa kaldırılır. */
-  private void tapReact(View bubble, int i, float x, float y) {
-    String emoji = getSharedPreferences("mesaj", 0).getString("dbl", "💗");
-    float[] from = inRoot(bubble, x, y);
-    react(i, emoji);
-    if (!emoji.equals(list.optJSONObject(i).optString("react"))) return;
-    Bubble now = bubbleAt(i);
-    if (now == null) return;
-    now.hideChip = true;
-    scroll.post(() -> scroll.post(() -> {
-      Bubble b = bubbleAt(i);
-      if (b == null) return;
-      b.hideChip = true;
-      b.invalidate();
-      float[] to = inRoot(b, b.getWidth() - 24.5f * u, b.getHeight() - b.extra() + u);
-      Patlama.fly(this, emoji, from[0], from[1], to[0], to[1], false, () -> {
-        b.hideChip = false;
-        ValueAnimator pop = ValueAnimator.ofFloat(1.9f, 1);
-        pop.setDuration(380);
-        pop.setInterpolator(new PathInterpolator(.2f, 1.6f, .4f, 1));
-        pop.addUpdateListener(an -> { b.chipT = (float) an.getAnimatedValue(); b.invalidate(); });
-        pop.start();
-      });
-    }));
+  /** Karşınınki varsa o, yoksa çift dokunma emojisi. */
+  private String firstReaction(JSONObject m) {
+    String other = theirsOf(m);
+    return other.isEmpty() ? getSharedPreferences("mesaj", 0).getString("dbl", "💗") : other;
+  }
+
+  /** Çift dokunuş: emojin varsa kalkar, yoksa gelir. */
+  private void tapReact(int i) {
+    JSONObject m = list.optJSONObject(i);
+    if (!mineOf(m).isEmpty()) { react(i, mineOf(m)); return; }
+    react(i, firstReaction(m));
+    glow(m);
+  }
+
+  /** Tepki rozetine dokunma: tepkin yoksa ekler, varsa parlatır. */
+  private void pat(int i) {
+    JSONObject m = list.optJSONObject(i);
+    if (mineOf(m).isEmpty()) react(i, firstReaction(m));
+    glow(m);
+  }
+
+  JSONObject glowing;
+  long glowStart;
+  final Map<JSONObject, String> chipSeen = new IdentityHashMap<>();
+  final Map<JSONObject, Long> chipPop = new IdentityHashMap<>();
+
+  /** Mesajın altındaki tepki kısa süre parlar. */
+  void glow(JSONObject m) {
+    glowing = m;
+    glowStart = android.os.SystemClock.uptimeMillis() + 80;
+    ticks();
+  }
+
+  /** Güm patlamasında sohbet sarsılır. */
+  void shake() {
+    ValueAnimator v = ValueAnimator.ofFloat(0, 1);
+    v.setStartDelay(320);
+    v.setDuration(300);
+    float[][] at = {{0, 0}, {-7, 4}, {6, -3}, {-3, 1}, {0, 0}};
+    v.addUpdateListener(an -> {
+      float t = (float) an.getAnimatedValue() * 4;
+      int i = Math.min(3, (int) t);
+      scroll.setTranslationX((at[i][0] + (at[i + 1][0] - at[i][0]) * (t - i)) * u);
+      scroll.setTranslationY((at[i][1] + (at[i + 1][1] - at[i][1]) * (t - i)) * u);
+    });
+    v.start();
   }
 
   /** 7 hızlı tepki (web'deki varsayılanlar). */
@@ -1279,39 +1331,34 @@ public class MesajActivity extends Activity {
     return q.length == 7 ? q : QUICK.split(" ");
   }
 
-  /** Menüden seçilen emoji mesaja uçar; basılı tutulduysa orada patlar. */
+  /** Menüden seçilen emoji mesajın köşesine uçar; basılı tutulduysa orada patlar. */
   void pickReaction(int i, String emoji, float x, float y, boolean strong) {
     JSONObject m = list.optJSONObject(i);
     Bubble b = bubbleAt(i);
     if (m == null || b == null) return;
-    if (!strong && !m.optBoolean("peerReact") && emoji.equals(m.optString("react"))) { react(i, emoji); return; } // aynısı: kaldır
-    float[] to = inRoot(b, b.getWidth() - 24.5f * u, b.getHeight() - b.extra() + u);
+    if (!strong && emoji.equals(mineOf(m))) { react(i, emoji); return; } // aynısı: kaldır
+    float[] to = inRoot(b, m.optBoolean("gelen") ? 22 * u : b.getWidth() - 22 * u, b.getHeight() - b.extra());
     Patlama.fly(this, emoji, x, y, to[0], to[1], strong, () -> {
       if (i >= list.length() || list.optJSONObject(i) != m) return;
       setReaction(i, emoji);
-      if (strong) Patlama.burst(this, to[0], to[1], emoji);
+      if (strong) Patlama.burst(this, to[0], to[1], emoji); else glow(m);
     });
   }
 
   void react(int i, String emoji) {
     JSONObject m = list.optJSONObject(i);
     try {
-      if (emoji.equals(m.optString("react")) && !m.has("peerReact")) m.remove("react"); else m.put("react", emoji);
-      m.remove("peerReact");
+      if (m.optBoolean("peerReact")) { // eski kayıt: karşının tepkisi ayrı alana
+        m.put("peer", m.optString("react"));
+        m.remove("react");
+        m.remove("peerReact");
+      }
+      if (emoji.equals(m.optString("react"))) m.remove("react"); else m.put("react", emoji);
     } catch (JSONException e) { }
     save();
     int y = scroll.getScrollY();
     render();
     scroll.post(() -> scroll.post(() -> scroll.scrollTo(0, y)));
-    int n = 0;
-    for (int k = 0; k < feed.getChildCount(); k++) {
-      View child = feed.getChildAt(k);
-      if (!(child instanceof Bubble) || n++ != i) continue;
-      ValueAnimator pop = ValueAnimator.ofFloat(.4f, 1);
-      pop.setDuration(420); pop.setInterpolator(new PathInterpolator(.2f, 1.6f, .4f, 1));
-      pop.addUpdateListener(an -> { ((Bubble) child).chipT = (float) an.getAnimatedValue(); child.invalidate(); });
-      pop.start();
-    }
   }
 
   void at(FrameLayout p, View v, int x, int y, int w, int h) {
@@ -1870,10 +1917,10 @@ public class MesajActivity extends Activity {
 
   private void locationTap(JSONObject m) {
     if (m.optBoolean("gelen") || m.optLong("live") < System.currentTimeMillis() || sync == null || !m.has("id")) { openMap(m); return; }
-    new AlertDialog.Builder(this).setTitle("Canlı konum")
-        .setPositiveButton("Haritada aç", (d, w) -> openMap(m))
-        .setNegativeButton("Paylaşımı durdur", (d, w) -> { Canli.stop(this, sync, m.optString("id")); incoming(); })
-        .show();
+    panels.choose("📍", "Canlı konum", "Konumun şu an paylaşılıyor", new String[]{"🗺️  Haritada aç", "✋  Paylaşımı durdur"}, w -> {
+      if (w == 0) openMap(m);
+      else { Canli.stop(this, sync, m.optString("id")); incoming(); }
+    });
   }
 
   void find() { new MesajAra(this).open(); }
@@ -1936,9 +1983,10 @@ public class MesajActivity extends Activity {
     final TextPaint tp = new TextPaint(1);
     final Paint p = new Paint(1);
     final String text, time, quote, emoji;
+    final int count;
+    final RectF chipBox = new RectF();
     final boolean first;
     boolean isLast = true;
-    boolean hideChip;
     float metaT = 1, tickT = 1, chipT = 1;
     StaticLayout layout;
     Bitmap photo, sticker;
@@ -1953,7 +2001,9 @@ public class MesajActivity extends Activity {
       text = m.optString("text");
       time = new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
       quote = m.optString("reply");
-      emoji = m.optString("react");
+      String a = theirsOf(m), b = mineOf(m);
+      emoji = a.equals(b) ? b : a + b;
+      count = (a.isEmpty() ? 0 : 1) + (b.isEmpty() ? 0 : 1);
       this.first = first;
       if (m.has("img") && !hidden) photo = BitmapFactory.decodeFile(m.optString("img"));
       tp.setTypeface(medium); tp.setTextSize(16.5f * u); tp.setColor(Color.WHITE);
@@ -1966,6 +2016,10 @@ public class MesajActivity extends Activity {
     }
 
     int extra() { return emoji.isEmpty() ? 0 : px(12); }
+
+    boolean onChip(float x, float y) {
+      return !emoji.isEmpty() && x > chipBox.left - 6 * u && x < chipBox.right + 6 * u && y > chipBox.top - 8 * u && y < chipBox.bottom + 6 * u;
+    }
 
     Bitmap[] tiles;
     List<String> albumPaths;
@@ -2092,14 +2146,21 @@ public class MesajActivity extends Activity {
         boolean on = msg.optString("voice").equals(playing) && player != null;
         long total = Math.max(1, msg.optLong("dur")), at = on ? player.getCurrentPosition() : 0;
         float done = on ? Math.min(1, at / (float) total) : 0, beat = android.os.SystemClock.uptimeMillis() / 90f;
+        int peak = 1;
+        for (String n : a) if (!n.isEmpty()) peak = Math.max(peak, Integer.parseInt(n));
         for (int i = 0; i < 32 && a.length >= 40; i++) {
           String n = a[i * 40 / 32];
-          float bh = (4 + (n.isEmpty() ? 0 : Integer.parseInt(n)) * .25f) * u, x = (50 + i * 5.4f) * u;
+          float share = n.isEmpty() ? 0 : Integer.parseInt(n) / (float) peak; // en yüksek yere göre
+          float bh = (4 + share * share * 28) * u, x = (50 + i * 5.4f) * u;
           boolean passed = on && i / 32f <= done;
-          if (on && Math.abs(i / 32f - done) < .1f) bh *= 1.15f + .35f * (float) Math.sin(beat + i * 1.3f); // çalan yer zıplar
-          bh = Math.min(bh, 34 * u);
-          p.setColor(passed ? Color.WHITE : 0x66FFFFFF);
-          c.drawRoundRect(new RectF(x, 22.5f * u - bh / 2, x + 3 * u, 22.5f * u + bh / 2), 1.5f * u, 1.5f * u, p);
+          if (on) { // çalan yerin çevresi belirgin şekilde zıplar
+            float near = Math.max(0, 1 - Math.abs(i / 32f - done) * 6);
+            bh *= 1 + near * (.55f + .45f * (float) Math.sin(beat + i * 1.3f));
+            bh += near * 7 * u * (float) Math.abs(Math.sin(beat * .7f + i));
+          }
+          bh = Math.min(bh, 40 * u);
+          p.setColor(passed ? Color.WHITE : 0x73FFFFFF);
+          c.drawRoundRect(new RectF(x, 22.5f * u - bh / 2, x + 3.3f * u, 22.5f * u + bh / 2), 1.7f * u, 1.7f * u, p);
         }
         p.setColor(Color.WHITE); p.setTypeface(medium); p.setTextSize(11.5f * u);
         c.drawText(length(on ? at : msg.optLong("dur")), 230 * u, 27 * u, p);
@@ -2269,17 +2330,50 @@ public class MesajActivity extends Activity {
       c.drawText((size >= 1_000_000 ? String.format(Locale.US, "%.1f MB", size / 1e6) : Math.max(1, size / 1000) + " KB") + kind, 56 * u, 45 * u, t);
     }
 
+    /** Mesajın altındaki tepki rozeti: benim mesajımda sağda, onunkinde solda; ikimiz de koyduysak "2". */
     void chip(Canvas c, float w, float h) {
-      if (!emoji.isEmpty() && !hideChip) {
-        RectF chip = new RectF(w - 41 * u, h - 9.5f * u, w - 8 * u, h + 11.5f * u);
-        c.save(); c.scale(chipT, chipT, chip.centerX(), chip.centerY());
-        p.setStyle(Paint.Style.FILL); p.setColor(SURF[tema]); c.drawRoundRect(chip, 11 * u, 11 * u, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(LINE[tema]); c.drawRoundRect(chip, 11 * u, 11 * u, p);
-        p.setStyle(Paint.Style.FILL); p.setColor(Color.BLACK); p.setTextSize(13 * u); p.setTextAlign(Paint.Align.CENTER);
-        c.drawText(emoji, chip.centerX(), chip.centerY() + 4.5f * u, p);
-        p.setTextAlign(Paint.Align.LEFT);
-        c.restore();
+      String sig = count + emoji, seen = chipSeen.put(msg, sig);
+      long now = android.os.SystemClock.uptimeMillis();
+      if (seen != null && !seen.equals(sig) && count > 0) chipPop.put(msg, now);
+      if (emoji.isEmpty()) return;
+      p.setTypeface(Typeface.DEFAULT); p.setTextSize(13 * u);
+      float faces = p.measureText(emoji);
+      p.setTypeface(ui.bold); p.setTextSize(11 * u);
+      String n = count > 1 ? String.valueOf(count) : "";
+      float wide = faces + 12 * u + (n.isEmpty() ? 0 : p.measureText(n) + 3 * u);
+      float left = msg.optBoolean("gelen") ? 8 * u : w - 8 * u - wide;
+      chipBox.set(left, h - 10 * u, left + wide, h + 11 * u);
+      Long popped = chipPop.get(msg);
+      float scale = 1;
+      if (popped != null && now - popped < 420) {
+        scale = .4f + .6f * new PathInterpolator(.2f, 1.6f, .4f, 1).getInterpolation((now - popped) / 420f);
+        postInvalidateDelayed(16);
       }
+      c.save(); c.scale(scale, scale, chipBox.centerX(), chipBox.centerY());
+      float round = 10.5f * u;
+      long since = now - glowStart;
+      if (msg == glowing && since < 800) {
+        if (since > 0) {
+          float strength = since < 280 ? since / 280f : (800 - since) / 520f;
+          p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3 * u); p.setColor(ui.accent);
+          for (int i = 1; i <= 4; i++) {
+            float o = (i * 2.4f - 1) * u;
+            p.setAlpha((int) (Math.max(0, strength) * (200 - i * 40)));
+            c.drawRoundRect(new RectF(chipBox.left - o, chipBox.top - o, chipBox.right + o, chipBox.bottom + o), round + o, round + o, p);
+          }
+          p.setAlpha(255);
+        }
+        postInvalidateDelayed(16);
+      }
+      p.setStyle(Paint.Style.FILL); p.setColor(SURF[tema]); c.drawRoundRect(chipBox, round, round, p);
+      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(LINE[tema]); c.drawRoundRect(chipBox, round, round, p);
+      p.setStyle(Paint.Style.FILL); p.setColor(Color.BLACK); p.setTypeface(Typeface.DEFAULT); p.setTextSize(13 * u);
+      c.drawText(emoji, left + 6 * u, h + 5 * u, p);
+      if (!n.isEmpty()) {
+        p.setColor(Ui.alpha(ui.fg, .65f)); p.setTypeface(ui.bold); p.setTextSize(11 * u);
+        c.drawText(n, left + 9 * u + faces, h + 4.5f * u, p);
+      }
+      c.restore();
     }
   }
 }

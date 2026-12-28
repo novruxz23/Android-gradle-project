@@ -108,30 +108,36 @@ final class Paneller {
     copy.setImageBitmap(shot);
     a.overlay.addView(copy, Ui.at(at[0] - base[0], top, bubble.getWidth(), h));
 
-    LinearLayout rx = new LinearLayout(a);
-    rx.setGravity(Gravity.CENTER);
-    rx.setBackground(card(99));
-    rx.setElevation(px(10));
+    boolean left = !own;
+    int anchor = left ? at[0] - base[0] : at[0] - base[0] + bubble.getWidth(); // çubuk ve menü balonun hizasında
+    String mine = MesajActivity.mineOf(m);
+    GridLayout rx = new GridLayout(a);
+    rx.setColumnCount(8);
+    rx.setBackground(bar(99));
+    rx.setPadding(px(8), px(6), px(8), px(6));
+    rx.setElevation(px(12));
+    if (android.os.Build.VERSION.SDK_INT >= 28) { rx.setOutlineSpotShadowColor(ui.accent); rx.setOutlineAmbientShadowColor(ui.accent); }
     rx.setClickable(true);
-    String[] emojis = java.util.Arrays.copyOf(a.quick(), 8);
-    emojis[7] = "+";
-    for (int k = 0; k < emojis.length; k++) {
-      String em = emojis[k];
-      boolean more = em.equals("+");
-      TextView t = ui.center(em, more ? 22 : 25, more ? ui.accent : Color.BLACK, more ? ui.black : android.graphics.Typeface.DEFAULT);
-      Ui.press(t);
-      t.setOnClickListener(v -> {
-        float[] from = a.inRoot(t, t.getWidth() / 2f, t.getHeight() / 2f);
-        a.close();
-        if (more) a.picker(index); else a.pickReaction(index, em, from[0], from[1], false);
-      });
-      if (!more && !m.optBoolean("peerReact") && em.equals(m.optString("react"))) t.setBackground(ui.pill(soft(.35f), 99, 0));
-      if (!more) holdToBurst(t, index, em);
-      rx.addView(t, px(42), px(44));
-      ui.enter(t, 0, 16, .3f, 380, 40 + k * 30);
-    }
-    a.overlay.addView(rx, Ui.at(px(20), top - px(62), px(352), px(54)));
-    ui.enter(rx, 0, 12, .9f, 250, 0);
+    String[] quick = a.quick();
+    for (int k = 0; k < quick.length; k++) rx.addView(choice(quick[k], k, index, mine), cell(40, 40));
+    TextView plus = ui.center("+", 22, Ui.alpha(ui.fg, .6f), ui.black);
+    Ui.press(plus);
+    rx.addView(plus, cell(40, 40));
+    ui.enter(plus, 0, 16, .3f, 380, 7 * 28);
+    int barWidth = px(352);
+    FrameLayout.LayoutParams spot = Ui.at(clamp(left ? anchor : anchor - barWidth, barWidth), top - px(60), barWidth, -2);
+    a.overlay.addView(rx, spot);
+    ui.enter(rx, 0, 12, .97f, 220, 0);
+    plus.setOnClickListener(v -> { // çubuk büyük ızgaraya döner
+      rx.removeAllViews();
+      rx.setBackground(bar(22));
+      for (int k = 0; k < MORE.length; k++) rx.addView(choice(MORE[k], k, index, mine), cell(42, 38));
+      int height2 = px(12 + (MORE.length + 7) / 8 * 38);
+      spot.topMargin = Math.max(px(8), top - height2 - px(8));
+      rx.setLayoutParams(spot);
+      rx.setElevation(px(16));
+      rx.bringToFront();
+    });
 
     LinearLayout box = new LinearLayout(a);
     box.setOrientation(LinearLayout.VERTICAL);
@@ -163,7 +169,7 @@ final class Paneller {
         a.close(); a.cancel(); a.erase(index); a.render();
       });
     }
-    int x = own ? a.root.getWidth() - px(268) : px(18);
+    int x = clamp(left ? anchor : anchor - px(250), px(250));
     a.overlay.addView(box, Ui.at(x, top + h + px(8), px(250), -2));
     box.setPivotX(own ? px(250) : 0);
     box.setPivotY(0);
@@ -185,29 +191,58 @@ final class Paneller {
   }
 
   /* ---- artı menüsü ---- */
-  /** Emojiye basılı tut: emoji büyür, sonra büyük animasyonla mesaja eklenir. */
-  private void holdToBurst(TextView t, int index, String em) {
-    boolean[] held = {false};
-    Runnable fire = () -> {
-      held[0] = true;
-      float[] at = a.inRoot(t, t.getWidth() / 2f, t.getHeight() / 2f);
-      t.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+  private static final String[] MORE = "😍 😘 🤗 😎 🥹 😭 😡 🤔 🙄 😴 🤩 🥳 😅 🤣 😇 😏 👏 🙏 💪 👌 ✌️ 🤝 💖 💕 💔 ✨ 🎉 🌸 🎀 ⭐ 🍓 🧸".split(" ");
+
+  private int clamp(int x, int width) {
+    int screen = a.root.getWidth() > 0 ? a.root.getWidth() : px(392);
+    return Math.max(px(8), Math.min(x, screen - width - px(8)));
+  }
+
+  private GradientDrawable bar(float radius) {
+    GradientDrawable g = ui.pill(ui.surf, radius, 0);
+    g.setStroke(px(1.5f), Ui.mix(ui.surf, ui.accent, .35f));
+    return g;
+  }
+
+  private GridLayout.LayoutParams cell(int w, int h) {
+    GridLayout.LayoutParams l = new GridLayout.LayoutParams();
+    l.width = px(w);
+    l.height = px(h);
+    l.setMargins(px(1), 0, px(1), 0);
+    return l;
+  }
+
+  /** Kısa dokunuş gönderir; basılı tutunca emoji büyür ve yarım saniyede kendiliğinden uçup patlar. */
+  private TextView choice(String em, int order, int index, String mine) {
+    TextView t = ui.center(em, 25, Color.BLACK, android.graphics.Typeface.DEFAULT);
+    if (em.equals(mine)) t.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .3f), 99, 0));
+    boolean[] done = {false};
+    java.util.function.Consumer<Boolean> fire = strong -> {
+      if (done[0]) return;
+      done[0] = true;
+      float[] from = a.inRoot(t, t.getWidth() / 2f, t.getHeight() / 2f);
       a.close();
-      a.pickReaction(index, em, at[0], at[1], true);
+      a.pickReaction(index, em, from[0], from[1], strong);
     };
+    Runnable held = () -> fire.accept(true);
     t.setOnTouchListener((v, e) -> {
       int action = e.getAction();
       if (action == android.view.MotionEvent.ACTION_DOWN) {
-        held[0] = false;
-        v.animate().scaleX(1.9f).scaleY(1.9f).translationY(-px(14)).setStartDelay(0).setDuration(550).start();
-        v.postDelayed(fire, 550);
+        done[0] = false;
+        v.getParent().requestDisallowInterceptTouchEvent(true);
+        v.animate().scaleX(1.9f).scaleY(1.9f).translationY(-px(8)).setStartDelay(0).setDuration(500)
+            .setInterpolator(new android.view.animation.PathInterpolator(.2f, .9f, .3f, 1)).start();
+        v.postDelayed(held, 520);
       } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
-        v.removeCallbacks(fire);
+        v.removeCallbacks(held);
         v.animate().scaleX(1).scaleY(1).translationY(0).setStartDelay(0).setDuration(150).start();
-        if (action == android.view.MotionEvent.ACTION_UP && !held[0]) v.performClick();
+        if (action == android.view.MotionEvent.ACTION_UP) fire.accept(false);
       }
       return true;
     });
+    t.setOnClickListener(v -> fire.accept(false)); // erişilebilirlik
+    ui.enter(t, 0, 16, .3f, 380, order * 28);
+    return t;
   }
 
   void plus() {
@@ -217,8 +252,8 @@ final class Paneller {
     String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}, {Ui.I_PIN, "Canlı konum", "Hareket ettikçe güncellenir"}};
     Runnable[] act = {() -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
         a::location,
-        () -> new android.app.AlertDialog.Builder(a).setTitle("Canlı konum ne kadar paylaşılsın?")
-            .setItems(new String[]{"15 dakika", "1 saat", "8 saat"}, (d, w) -> a.location(new int[]{15, 60, 480}[w])).show()};
+        () -> choose("📍", "Canlı konum", "Ne kadar süre paylaşılsın?",
+            new String[]{"⏱️  15 dakika", "🕐  1 saat", "🌙  8 saat"}, w -> a.location(new int[]{15, 60, 480}[w]))};
     for (int i = 0; i < 3; i++) {
       Runnable r = act[i];
       LinearLayout pill = new LinearLayout(a);
@@ -286,6 +321,30 @@ final class Paneller {
     t.setPadding(0, px(14), 0, px(6));
     t.setOnClickListener(v -> r.run());
     return t;
+  }
+
+  /* ---- uygulamanın renklerinde seçim penceresi ---- */
+  void choose(String emoji, String title, String sub, String[] rows, java.util.function.IntConsumer pick) {
+    LinearLayout col = sheet();
+    TextView badge = ui.center(emoji, 32, Color.BLACK, ui.bold);
+    badge.setBackground(ui.pill(soft(.35f), 99, 0));
+    badge.setElevation(px(5));
+    col.addView(badge, Ui.lp(px(70), px(70), 0, 0, 0, 0));
+    title(col, title, sub);
+    for (int i = 0; i < rows.length; i++) {
+      int n = i;
+      TextView row = ui.center(rows[i], 16.5f, Color.WHITE, ui.bold);
+      GradientDrawable g = ui.grad(99, Ui.mix(ui.accent, Color.WHITE, .32f), ui.accent);
+      g.setStroke(px(2), 0x80FFFFFF);
+      row.setBackground(g);
+      row.setElevation(px(4));
+      Ui.press(row);
+      row.setOnClickListener(v -> { a.close(); pick.accept(n); });
+      col.addView(row, Ui.lp(-1, px(54), px(6), px(i == 0 ? 18 : 10), px(6), 0));
+      ui.enter(row, 0, 24, .8f, 420, 80 + i * 70);
+    }
+    col.addView(link("Vazgeç", a::close), -1, -2);
+    ui.enter(badge, 0, 20, .4f, 480, 40);
   }
 
   /* ---- profil ---- */
