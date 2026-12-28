@@ -1260,7 +1260,7 @@ public class MesajActivity extends Activity {
       b.hideChip = true;
       b.invalidate();
       float[] to = inRoot(b, b.getWidth() - 24.5f * u, b.getHeight() - b.extra() + u);
-      Patlama.fly(this, emoji, from[0], from[1], to[0], to[1], () -> {
+      Patlama.fly(this, emoji, from[0], from[1], to[0], to[1], false, () -> {
         b.hideChip = false;
         ValueAnimator pop = ValueAnimator.ofFloat(1.9f, 1);
         pop.setDuration(380);
@@ -1269,6 +1269,28 @@ public class MesajActivity extends Activity {
         pop.start();
       });
     }));
+  }
+
+  /** 7 hızlı tepki (web'deki varsayılanlar). */
+  static final String QUICK = "💗 😍 😮 😢 👍 🔥 🥰";
+
+  String[] quick() {
+    String[] q = getSharedPreferences("mesaj", 0).getString("quick", QUICK).split(" ");
+    return q.length == 7 ? q : QUICK.split(" ");
+  }
+
+  /** Menüden seçilen emoji mesaja uçar; basılı tutulduysa orada patlar. */
+  void pickReaction(int i, String emoji, float x, float y, boolean strong) {
+    JSONObject m = list.optJSONObject(i);
+    Bubble b = bubbleAt(i);
+    if (m == null || b == null) return;
+    if (!strong && !m.optBoolean("peerReact") && emoji.equals(m.optString("react"))) { react(i, emoji); return; } // aynısı: kaldır
+    float[] to = inRoot(b, b.getWidth() - 24.5f * u, b.getHeight() - b.extra() + u);
+    Patlama.fly(this, emoji, x, y, to[0], to[1], strong, () -> {
+      if (i >= list.length() || list.optJSONObject(i) != m) return;
+      setReaction(i, emoji);
+      if (strong) Patlama.burst(this, to[0], to[1], emoji);
+    });
   }
 
   void react(int i, String emoji) {
