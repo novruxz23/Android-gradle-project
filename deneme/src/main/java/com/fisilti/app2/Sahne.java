@@ -3,7 +3,9 @@ package com.fisilti.app2;
 import android.content.Context;
 import android.graphics.*;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.Random;
 
@@ -57,8 +59,9 @@ final class Sahne extends View {
   /** 0-1 arası ses seviyeleri. */
   void level(double their, double mine) {
     float t = shape(their), m = shape(mine);
-    if (t - themGoal > .22f) burst(t, left);
-    if (m - meGoal > .22f) burst(m * .7f, right);
+    boolean seen = getVisibility() == VISIBLE; // gizliyken parçacık biriktirme
+    if (seen && t - themGoal > .22f) burst(t, left);
+    if (seen && m - meGoal > .22f) burst(m * .7f, right);
     themGoal = t;
     meGoal = m;
   }
@@ -188,5 +191,80 @@ final class Sahne extends View {
     wave.setColor(color);
     wave.setAlpha((int) (90 + 165 * v));
     c.drawPath(path, wave);
+  }
+
+  /** Küçük pencerenin zemini: fotoğraftaki renklerin koyusu. */
+  android.graphics.drawable.GradientDrawable back(float radius) {
+    android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[]{Ui.mix(left, Color.BLACK, .5f), Ui.mix(right, Color.BLACK, .66f)});
+    g.setCornerRadius(radius);
+    return g;
+  }
+
+  /** Küçük penceredeki fotoğraf: konuşulunca çevresi fotoğrafın renkleriyle parlar. */
+  final class Halka extends FrameLayout {
+    private final View photo;
+    private final Paint q = new Paint(1);
+    private final RectF oval = new RectF();
+    private RadialGradient a1, a2;
+    private SweepGradient sweep;
+    private float v, t;
+    private long before = SystemClock.uptimeMillis();
+
+    Halka(Context c, View photo) {
+      super(c);
+      this.photo = photo;
+      setWillNotDraw(false);
+      addView(photo);
+    }
+
+    /** Fotoğraf çapını ayarlar, görünümün gereken kenarını döndürür. */
+    int face(int size) {
+      photo.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+      return Math.round(size * 1.6f);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+      float r = Math.max(1, w * .36f);
+      a1 = new RadialGradient(0, 0, r, new int[]{alpha(left, 255), alpha(left, 150), clear(left)}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP);
+      a2 = new RadialGradient(0, 0, r, new int[]{alpha(right, 255), alpha(right, 150), clear(right)}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP);
+      int light1 = Ui.mix(left, Color.WHITE, .3f), light2 = Ui.mix(right, Color.WHITE, .3f);
+      sweep = new SweepGradient(w / 2f, h / 2f, new int[]{light2, light1, light1, light2, light2}, new float[]{0, .25f, .6f, .85f, 1});
+    }
+
+    @Override protected void onDraw(Canvas c) {
+      if (a1 == null) return;
+      long now = SystemClock.uptimeMillis();
+      float dt = Math.min(.05f, (now - before) / 1000f);
+      before = now;
+      t += dt;
+      float goal = calling ? .3f + .2f * (float) Math.sin(t * 3.2f) : Math.max(themGoal, meGoal * .8f);
+      v += (goal - v) * Math.min(1, dt * 14);
+      float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() / 3.2f;
+      // iki yandan ışıma
+      float shift = r * .42f, turn = t * 2.2f, big = .85f + v * .5f;
+      for (int i = 0; i < 2; i++) {
+        float sign = i == 0 ? -1 : 1;
+        c.save();
+        c.translate(cx + sign * shift * (float) Math.cos(turn * .5f), cy + sign * shift * (float) Math.sin(turn * .5f));
+        c.scale(big, big);
+        q.setStyle(Paint.Style.FILL);
+        q.setShader(i == 0 ? a1 : a2);
+        q.setAlpha((int) (255 * Math.min(1, .25f + v)));
+        c.drawCircle(0, 0, getWidth() * .36f, q);
+        c.restore();
+      }
+      q.setShader(sweep);
+      q.setStyle(Paint.Style.STROKE);
+      for (int i = 0; i < 2; i++) {
+        float rad = r + (2.5f + i * 5) * u + v * (2 + i * 4) * u + (i == 1 ? (float) Math.sin(t * 11) * v * 2 * u : 0);
+        q.setStrokeWidth((i == 0 ? 2 + 2.5f * v : 1.5f) * u);
+        q.setAlpha((int) (i == 0 ? 170 + 85 * v : 230 * v));
+        oval.set(cx - rad, cy - rad, cx + rad, cy + rad);
+        c.drawOval(oval, q);
+      }
+      q.setShader(null);
+      if (isShown()) postInvalidateOnAnimation();
+    }
   }
 }

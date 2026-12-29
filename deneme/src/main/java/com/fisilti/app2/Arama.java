@@ -56,6 +56,7 @@ final class Arama {
     ImageView meBadge, themBadge, flipShot;
     LinearLayout card;
     ImageView cardPhoto;
+    Sahne.Halka halo;
     TextView cardName, cardTime;
     VideoSource camSource, screenSource;
     CameraVideoCapturer capturer;
@@ -268,7 +269,7 @@ final class Arama {
   private void listen(Call mine) {
     if (c != mine) return;
     a.handler.postDelayed(() -> listen(mine), 120);
-    if (c.middle.getVisibility() != View.VISIBLE) return;
+    if (c.middle.getVisibility() != View.VISIBLE && c.card.getVisibility() != View.VISIBLE) return;
     if (a.demo) {
       boolean talk = SystemClock.elapsedRealtime() / 2500 % 2 == 0;
       c.stage.level(talk ? Math.random() * .3 : 0, 0);
@@ -535,6 +536,8 @@ final class Arama {
     if (face != null) c.cardPhoto.setImageBitmap(face);
     else { c.cardPhoto.setImageDrawable(ui.icon(Ui.I_USER, Color.WHITE, 30)); c.cardPhoto.setScaleType(ImageView.ScaleType.CENTER); }
     c.cardPhoto.setBackground(ui.pill(0x55FFFFFF, 99, 0));
+    c.halo = c.stage.new Halka(a, c.cardPhoto);
+    c.card.setClipChildren(false);
     c.cardName = ui.label(a.peerName(), 14, Color.WHITE, ui.black);
     c.cardName.setSingleLine();
     c.cardName.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -745,7 +748,7 @@ final class Arama {
     c.shownPeer = attach(c.shownPeer, scr && cam ? c.remote : null, c.other);
     boolean video = c.shown != null, small = c.mini || c.pip, dual = anyScreen() && anyCam(), pair = pair();
     c.view.setBackground((video || dual || pair) && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK})
-        : c.mini ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : background());
+        : c.mini ? c.video && c.live || anyScreen() ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : c.stage.back(px(26)) : background());
     c.stage.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
     c.middle.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
     c.topName.setVisibility((video || dual) && !small ? View.VISIBLE : View.GONE);
@@ -931,15 +934,15 @@ final class Arama {
 
   /** strip: ekranın altındaki ince şerit; değilse tüm pencere. */
   private void card(boolean strip, int y, int h) {
-    boolean row = strip || c.mini;
+    boolean row = strip; // küçük pencerede fotoğraf üstte, ad altta
     c.card.removeAllViews();
-    c.cardPhoto.setVisibility(View.VISIBLE);
+    c.halo.setVisibility(View.VISIBLE);
     c.card.setOrientation(row ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
     c.card.setGravity(row ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
-    c.card.setPadding(px(8), 0, c.mini && !strip ? px(52) : px(8), 0);
+    c.card.setPadding(px(8), 0, px(8), 0);
     c.card.setBackgroundColor(strip ? 0x55000000 : Color.TRANSPARENT);
-    int face = px(strip ? 30 : row ? 40 : 54);
-    c.card.addView(c.cardPhoto, Ui.lp(face, face, 0, 0, row ? px(8) : 0, row ? 0 : px(5)));
+    int box = c.halo.face(px(strip ? 30 : c.mini ? 64 : 54));
+    c.card.addView(c.halo, Ui.lp(box, box, 0, 0, row ? px(2) : 0, 0));
     LinearLayout text = new LinearLayout(a);
     text.setOrientation(LinearLayout.VERTICAL);
     text.setGravity(row ? Gravity.LEFT : Gravity.CENTER_HORIZONTAL);
@@ -959,7 +962,7 @@ final class Arama {
   /** Görüntülü küçük pencerede sol altta ad ve süre. */
   private void nameTag(int H) {
     card(true, H - px(46), px(46));
-    c.cardPhoto.setVisibility(View.GONE);
+    c.halo.setVisibility(View.GONE);
     c.card.setBackgroundColor(Color.TRANSPARENT);
     c.card.setPadding(px(9), 0, px(40), 0);
   }
@@ -988,13 +991,13 @@ final class Arama {
     boolean video = c.video && c.live || anyCam() && c.live || anyScreen();
     boolean two = video && pair();
     FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) c.view.getLayoutParams();
-    l.width = px(two ? 216 : video ? 128 : 220);
-    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 68);
+    l.width = px(two ? 216 : video ? 128 : 136);
+    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 170);
     c.view.setLayoutParams(l);
-    FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(px(video ? 32 : 44), px(video ? 32 : 44),
-        video ? Gravity.RIGHT | Gravity.BOTTOM : Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-    end.rightMargin = px(video ? 6 : 10);
-    end.bottomMargin = video ? px(6) : 0;
+    FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(px(video ? 32 : 28), px(video ? 32 : 28),
+        Gravity.RIGHT | (video ? Gravity.BOTTOM : Gravity.TOP));
+    end.rightMargin = end.bottomMargin = end.topMargin = px(video ? 6 : 8);
+    c.miniEnd.setTextSize(0, (video ? 18 : 14) * a.u);
     c.miniEnd.setLayoutParams(end);
     c.miniEnd.bringToFront();
   }
