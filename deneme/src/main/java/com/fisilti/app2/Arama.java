@@ -271,8 +271,10 @@ final class Arama {
     a.handler.postDelayed(() -> listen(mine), 120);
     if (c.middle.getVisibility() != View.VISIBLE && c.card.getVisibility() != View.VISIBLE) return;
     if (a.demo) {
-      boolean talk = SystemClock.elapsedRealtime() / 2500 % 2 == 0;
-      c.stage.level(talk ? Math.random() * .3 : 0, 0);
+      // deneme konuşması: sırayla sevgilin ve sen; hece hece yükselip alçalır, arada susulur
+      double t = (SystemClock.elapsedRealtime() - c.since) / 1000.0, turn = t % 9;
+      double voice = Math.sin(t * 2.3) < -.8 ? 0 : (.04 + .3 * Math.abs(Math.sin(t * 7.5))) * (.7 + .3 * Math.random());
+      c.stage.level(turn > .6 && turn < 5 ? voice : 0, !c.muted && turn > 5.8 && turn < 8.4 ? voice * .8 : 0);
       return;
     }
     if (c.pc == null) return;
