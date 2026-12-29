@@ -50,8 +50,10 @@ final class Arama {
     AudioTrack mic;
     AudioSource micSource;
     VideoTrack cam, screen, remote, remoteScreen, shown, shownPeer;
-    SurfaceViewRenderer other;
-    FrameLayout farBox, localBox, mineBox, peerBox;
+    Goz other;
+    FrameLayout farBox, localBox, mineBox, peerBox, meHolder, themHolder;
+    Sahne stage;
+    ImageView meBadge, themBadge, flipShot;
     LinearLayout card;
     ImageView cardPhoto;
     TextView cardName, cardTime;
@@ -66,7 +68,7 @@ final class Arama {
     LinearLayout middle, buttons, pills;
     TextView status, name, topName, mutedPill, sharePill;
     View minimize;
-    SurfaceViewRenderer local, far, mine;
+    Goz local, far, mine;
     TextView miniEnd;
     MediaPlayer ring;
     ToneGenerator tone;
@@ -254,10 +256,37 @@ final class Arama {
     AramaServis.baslat(a, false);
     buttons();
     Call mine = c;
+    c.stage.calling = false;
+    listen(mine);
     clock(mine);
     if (c.out) a.handler.postDelayed(() -> { if (c == mine) record("started", 0); }, 1000);
     state();
     paint();
+  }
+
+  /** Konuşanın sesini ölçer; sahnedeki dalgalar buna göre oynar. */
+  private void listen(Call mine) {
+    if (c != mine) return;
+    a.handler.postDelayed(() -> listen(mine), 120);
+    if (c.middle.getVisibility() != View.VISIBLE) return;
+    if (a.demo) {
+      boolean talk = SystemClock.elapsedRealtime() / 2500 % 2 == 0;
+      c.stage.level(talk ? Math.random() * .3 : 0, 0);
+      return;
+    }
+    if (c.pc == null) return;
+    c.pc.getStats(report -> {
+      double me = 0, them = 0;
+      for (RTCStats s : report.getStatsMap().values()) {
+        Object level = s.getMembers().get("audioLevel");
+        if (!(level instanceof Number) || !"audio".equals(s.getMembers().get("kind"))) continue;
+        double v = ((Number) level).doubleValue();
+        if (s.getType().equals("inbound-rtp")) them = Math.max(them, v);
+        else if (s.getType().equals("media-source")) me = Math.max(me, v);
+      }
+      double mineNow = me, theirs = them;
+      a.handler.post(() -> { if (c == mine) c.stage.level(c.peerMuted ? 0 : theirs, c.muted ? 0 : mineNow); });
+    });
   }
 
   private void clock(Call mine) {
@@ -473,17 +502,31 @@ final class Arama {
         return used;
       }
     };
+    round(c.view);
+    c.view.setClipToOutline(false);
     c.view.setBackground(background());
     c.view.setClickable(true);
-    c.far = renderer(false);
+    c.avatar = new Avatar();
+    c.stage = new Sahne(a, a.peerRound(), ui.accent, a.u, c.avatar);
+    c.stage.calling = true;
+    c.view.addView(c.stage, -1, -1);
+    c.far = renderer();
     c.farBox = box(c.far);
-    c.local = renderer(true);
-    c.local.setMirror(mirror()); // kendi görüntün aynadaki gibi; karşı taraf seni olduğun gibi görür
+    c.local = renderer();
+    c.local.mirror(mirror()); // kendi görüntün aynadaki gibi; karşı taraf seni olduğun gibi görür
     c.localBox = box(c.local);
-    c.mine = renderer(true); // paylaştığın ekran
+    c.flipShot = new ImageView(a);
+    c.flipShot.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    c.flipShot.setVisibility(View.GONE);
+    c.localBox.addView(c.flipShot, -1, -1);
+    c.mine = renderer(); // paylaştığın ekran
     c.mineBox = box(c.mine);
-    c.other = renderer(true); // karşı taraf hem ekran hem kamera gönderirse kamerası
+    c.other = renderer(); // karşı taraf hem ekran hem kamera gönderirse kamerası
     c.peerBox = box(c.other);
+    c.meHolder = holder(a.round(), "Sen", true);
+    c.themHolder = holder(a.peerRound(), a.peerName(), false);
+    c.meBadge = micBadge(c.localBox);
+    c.themBadge = micBadge(c.farBox);
 
     c.card = new LinearLayout(a); // küçük pencerede "kiminle, kaç dakikadır" kartı
     c.card.setGravity(Gravity.CENTER);
@@ -508,14 +551,13 @@ final class Arama {
     c.middle = new LinearLayout(a);
     c.middle.setOrientation(LinearLayout.VERTICAL);
     c.middle.setGravity(Gravity.CENTER_HORIZONTAL);
-    c.avatar = new Avatar();
     c.middle.addView(c.avatar, px(164), px(164));
     c.name = ui.center(a.peerName(), 28, Color.WHITE, ui.black);
     c.middle.addView(c.name, Ui.lp(-1, -2, 0, px(16), 0, 0));
     c.status = ui.center(text, 16, Color.WHITE, ui.semi);
     c.middle.addView(c.status, Ui.lp(-1, -2, 0, px(10), 0, 0));
-    FrameLayout.LayoutParams m = new FrameLayout.LayoutParams(-1, -2);
-    m.topMargin = px(110);
+    FrameLayout.LayoutParams m = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
+    m.bottomMargin = px(96);
     c.view.addView(c.middle, m);
 
     c.topName = ui.label("", 20, Color.WHITE, ui.black);
@@ -532,10 +574,14 @@ final class Arama {
     LinearLayout pills = c.pills = new LinearLayout(a);
     pills.setOrientation(LinearLayout.VERTICAL);
     pills.setGravity(Gravity.CENTER_HORIZONTAL);
-    c.mutedPill = pill(0x99000000, "");
+    c.mutedPill = pill(0xE6FF4D7A, "");
+    c.mutedPill.setCompoundDrawablesWithIntrinsicBounds(ui.icon(Ui.I_MICOFF, Color.WHITE, 17), null, null, null);
+    c.mutedPill.setCompoundDrawablePadding(px(7));
+    FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    mp.topMargin = px(156);
+    c.view.addView(c.mutedPill, mp);
     c.sharePill = pill(0xFFE5383B, "Ekranını paylaşıyorsun  [Durdur]");
     c.sharePill.setOnClickListener(v -> { stopShare(); buttons(); });
-    pills.addView(c.mutedPill, Ui.lp(-2, -2, 0, 0, 0, px(8)));
     pills.addView(c.sharePill, -2, -2);
     FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
     p.bottomMargin = px(148);
@@ -565,17 +611,13 @@ final class Arama {
     c.pulse.start();
   }
 
-  private SurfaceViewRenderer renderer(boolean above) {
-    SurfaceViewRenderer r = new SurfaceViewRenderer(a);
-    r.init(egl.getEglBaseContext(), null);
-    if (above) r.setZOrderMediaOverlay(true);
-    return r;
-  }
+  private Goz renderer() { return new Goz(a, egl.getEglBaseContext()); }
 
   private FrameLayout box(View child) {
     FrameLayout f = new FrameLayout(a);
     f.addView(child, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
     f.setVisibility(View.GONE);
+    round(f);
     c.view.addView(f, new FrameLayout.LayoutParams(1, 1));
     return f;
   }
@@ -584,7 +626,7 @@ final class Arama {
     return ui.grad(0, Ui.mix(ui.accent, Color.WHITE, .35f), ui.accent, Ui.mix(ui.mine, Color.BLACK, .25f));
   }
 
-  /** 132'lik yuvarlak fotoğraf, kesikli beyaz çerçeve. */
+  /** 132'lik yuvarlak fotoğraf, ince parlak çerçeve. */
   private final class Avatar extends FrameLayout {
     private final Paint p = new Paint(1);
     Avatar() {
@@ -603,14 +645,12 @@ final class Arama {
     @Override protected void onDraw(Canvas canvas) {
       float x = getWidth() / 2f, y = getHeight() / 2f;
       p.setStyle(Paint.Style.STROKE);
-      p.setPathEffect(null);
-      p.setColor(0x55FFFFFF);
-      p.setStrokeWidth(px(8));
-      canvas.drawCircle(x, y, px(76), p);
+      p.setColor(0x40FFFFFF);
+      p.setStrokeWidth(px(9));
+      canvas.drawCircle(x, y, px(72), p);
       p.setColor(Color.WHITE);
-      p.setStrokeWidth(px(3));
-      p.setPathEffect(new DashPathEffect(new float[]{px(10), px(7)}, 0));
-      canvas.drawCircle(x, y, px(70), p);
+      p.setStrokeWidth(px(2.5f));
+      canvas.drawCircle(x, y, px(68), p);
     }
   }
 
@@ -644,24 +684,45 @@ final class Arama {
         () -> { c.muted = !c.muted; if (c.mic != null) c.mic.setEnabled(!c.muted); buttons(); state(); paint(); });
     if (c.live || early && c.out) button(c.camOn ? Ui.I_CAM : Ui.I_CAMOFF, "Kamera", c.camOn ? Color.WHITE : glass, c.camOn ? ui.accent : Color.WHITE,
         () -> { camera(!c.camOn); buttons(); state(); paint(); });
-    if (c.camOn) button(Ui.I_FLIP, "Çevir", glass, Color.WHITE, () -> {
-      if (!c.camOn) return;
-      Call mine = c;
+    if (c.camOn) button(Ui.I_FLIP, "Çevir", glass, Color.WHITE, this::flip);
+    if (c.live) button(Ui.I_SCREEN, c.sharing ? "Durdur" : "Ekran", c.sharing ? Color.WHITE : glass, c.sharing ? ui.accent : Color.WHITE, this::share);
+    button(Ui.I_END, c.live ? "Bitir" : "İptal", 0xFFFF4D7A, Color.WHITE, this::hangup);
+  }
+
+  private boolean flipping;
+
+  /** Kart gibi döner; yeni kameranın görüntüsü gelene kadar son kare bulanık kalır. */
+  private void flip() {
+    if (c == null || !c.camOn || flipping) return;
+    flipping = true;
+    Call mine = c;
+    View card = mine.localBox;
+    Bitmap shot = mine.local.getBitmap(36, 52);
+    if (shot != null) mine.flipShot.setImageBitmap(shot);
+    mine.flipShot.setAlpha(1f);
+    mine.flipShot.setVisibility(View.VISIBLE);
+    card.setCameraDistance(9000 * a.getResources().getDisplayMetrics().density);
+    Runnable clear = () -> {
+      flipping = false;
+      mine.flipShot.animate().alpha(0).setDuration(220).withEndAction(() -> mine.flipShot.setVisibility(View.GONE)).start();
+    };
+    card.animate().rotationY(90).scaleX(.85f).scaleY(.85f).setDuration(170).withEndAction(() -> {
+      if (c != mine) return;
+      card.setRotationY(-90);
+      card.animate().rotationY(0).scaleX(1).scaleY(1).setDuration(330).setInterpolator(Ui.spring()).start();
       mine.capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
         public void onCameraSwitchDone(boolean front) {
           a.handler.post(() -> {
+            if (c != mine) return;
             mine.back = !front;
-            if (mine.local == null) return;
-            mine.local.setMirror(mirror());
-            mine.local.setRotationY(90);
-            mine.local.animate().rotationY(0).setDuration(300).start();
+            mine.local.mirror(mirror());
+            mine.local.after(3, clear);
+            a.handler.postDelayed(() -> { if (c == mine && flipping) clear.run(); }, 1200);
           });
         }
-        public void onCameraSwitchError(String error) { }
+        public void onCameraSwitchError(String error) { a.handler.post(() -> { if (c == mine) clear.run(); }); }
       });
-    });
-    if (c.live) button(Ui.I_SCREEN, c.sharing ? "Durdur" : "Ekran", c.sharing ? Color.WHITE : glass, c.sharing ? ui.accent : Color.WHITE, this::share);
-    button(Ui.I_END, c.live ? "Bitir" : "İptal", 0xFFFF4D7A, Color.WHITE, this::hangup);
+    }).start();
   }
 
   private boolean peerScreenOn() { return c.live && c.peerScreen && c.remoteScreen != null; }
@@ -669,7 +730,7 @@ final class Arama {
   private boolean anyScreen() { return peerScreenOn() || c.sharing; }
   private boolean anyCam() { return peerCamOn() || c.camOn; }
 
-  private VideoTrack attach(VideoTrack old, VideoTrack want, SurfaceViewRenderer on) {
+  private VideoTrack attach(VideoTrack old, VideoTrack want, Goz on) {
     if (old == want) return old;
     if (old != null) old.removeSink(on);
     if (want != null) want.addSink(on);
@@ -682,21 +743,90 @@ final class Arama {
     boolean scr = peerScreenOn(), cam = peerCamOn();
     c.shown = attach(c.shown, scr ? c.remoteScreen : cam ? c.remote : null, c.far);
     c.shownPeer = attach(c.shownPeer, scr && cam ? c.remote : null, c.other);
-    boolean video = c.shown != null, small = c.mini || c.pip, dual = anyScreen() && anyCam();
-    c.view.setBackground((video || dual) && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK}) : background());
+    boolean video = c.shown != null, small = c.mini || c.pip, dual = anyScreen() && anyCam(), pair = pair();
+    c.view.setBackground((video || dual || pair) && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK})
+        : c.mini ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : background());
+    c.stage.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
     c.middle.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
     c.topName.setVisibility((video || dual) && !small ? View.VISIBLE : View.GONE);
     c.buttons.setVisibility(small ? View.GONE : View.VISIBLE);
     c.minimize.setVisibility(!small ? View.VISIBLE : View.GONE);
-    String muted = c.muted ? "Mikrofonun kapalı" : c.peerMuted ? a.peerName() + " sessize aldı" : null;
-    c.mutedPill.setText(muted);
-    c.mutedPill.setVisibility(muted != null && c.live && !small ? View.VISIBLE : View.GONE);
+    // kendi mikrofonun kapalıysa: önizlemen varsa onun üstünde rozet, yoksa üstte yazı
+    boolean preview = c.camOn && c.live && !small;
+    String muted = c.muted && !preview ? "Mikrofonun kapalı" : c.peerMuted ? a.peerName() + " sessize aldı" : null;
+    boolean showPill = muted != null && c.live && !small;
+    if (showPill && (c.mutedPill.getVisibility() != View.VISIBLE || !muted.contentEquals(c.mutedPill.getText()))) {
+      c.mutedPill.setText(muted);
+      ui.enter(c.mutedPill, 0, -22, .5f, 420, 0);
+    }
+    c.mutedPill.setVisibility(showPill ? View.VISIBLE : View.GONE);
+    badge(c.meBadge, c.muted && c.live && (preview || small && pair));
+    badge(c.themBadge, c.peerMuted && c.live && small && pair);
     c.sharePill.setVisibility(c.sharing && !small ? View.VISIBLE : View.GONE);
     if (c.mini) miniSize();
     arrange();
     if (c.pip) a.pipShape(pipRatio());
     boolean can = (video || dual) && c.live && !small;
     if (can != hideable) { hideable = can; controls(true); }
+  }
+
+  /** Görüntülü küçük pencere: solda sevgilin, sağda sen (kameralar kapalı olsa da). */
+  private boolean pair() { return (c.mini || c.pip) && c.video && c.live && !anyScreen(); }
+
+  private void badge(ImageView v, boolean on) {
+    if (on == (v.getVisibility() == View.VISIBLE)) return;
+    v.animate().cancel();
+    if (!on) {
+      v.setVisibility(View.GONE);
+      return;
+    }
+    v.setVisibility(View.VISIBLE);
+    v.bringToFront();
+    v.setScaleX(0); v.setScaleY(0); v.setRotation(-40);
+    v.animate().scaleX(1).scaleY(1).rotation(0).setDuration(520).setInterpolator(Ui.spring()).start();
+  }
+
+  private ImageView micBadge(FrameLayout box) {
+    ImageView v = ui.iconView(Ui.I_MICOFF, Color.WHITE, 17);
+    GradientDrawable g = ui.pill(0xF2FF4D7A, 99, 0);
+    g.setStroke(px(2), Color.WHITE);
+    v.setBackground(g);
+    v.setVisibility(View.GONE);
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(30), px(30), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    l.topMargin = px(6);
+    box.addView(v, l);
+    return v;
+  }
+
+  /** Kamerası kapalı olanın karesi: fotoğraf ve ad. */
+  private FrameLayout holder(Bitmap photo, String name, boolean mine) {
+    FrameLayout f = new FrameLayout(a);
+    f.setBackground(ui.grad(0, Ui.mix(ui.accent, Color.WHITE, mine ? .15f : .35f), Ui.mix(ui.accent, Color.BLACK, mine ? .35f : .15f)));
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setGravity(Gravity.CENTER);
+    ImageView v = new ImageView(a);
+    if (photo != null) v.setImageBitmap(photo);
+    else { v.setImageDrawable(ui.icon(Ui.I_USER, Color.WHITE, 26)); v.setScaleType(ImageView.ScaleType.CENTER); }
+    v.setBackground(ui.pill(0x55FFFFFF, 99, 0));
+    col.addView(v, px(46), px(46));
+    TextView t = ui.center(name, 11.5f, Color.WHITE, ui.bold);
+    t.setSingleLine();
+    col.addView(t, Ui.lp(-2, -2, px(4), px(5), px(4), 0));
+    f.addView(col, -1, -1);
+    f.setVisibility(View.GONE);
+    round(f);
+    c.view.addView(f, new FrameLayout.LayoutParams(1, 1));
+    return f;
+  }
+
+  /** Köşe yarıçapı etikette (px). */
+  private static void round(View v) {
+    v.setTag(0);
+    v.setOutlineProvider(new ViewOutlineProvider() {
+      @Override public void getOutline(View x, Outline o) { o.setRoundRect(0, 0, x.getWidth(), x.getHeight(), (Integer) x.getTag()); }
+    });
+    v.setClipToOutline(true);
   }
 
   private boolean hideable, hidden;
@@ -718,15 +848,20 @@ final class Arama {
     v.animate().alpha(hidden ? 0 : 1).translationY(hidden ? away : 0).setDuration(hidden ? 300 : 160).start();
   }
 
-  private void place(FrameLayout box, SurfaceViewRenderer r, boolean screen, int x, int y, int w, int h) {
+  private void set(View box, int x, int y, int w, int h, int radius) {
     FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(Math.max(1, w), Math.max(1, h));
     l.leftMargin = x;
     l.topMargin = y;
     box.setLayoutParams(l);
-    r.setScalingType(screen ? RendererCommon.ScalingType.SCALE_ASPECT_FIT : RendererCommon.ScalingType.SCALE_ASPECT_FILL);
-    // ekran görüntüsü kırpılmadan sığar, kamera alanı doldurur
-    r.setLayoutParams(new FrameLayout.LayoutParams(screen ? -2 : -1, screen ? -2 : -1, Gravity.CENTER));
+    box.setTag(radius);
+    box.invalidateOutline();
     box.setVisibility(View.VISIBLE);
+  }
+
+  private void place(FrameLayout box, Goz r, boolean screen, int x, int y, int w, int h) {
+    set(box, x, y, w, h, w >= c.view.getWidth() && h >= c.view.getHeight() && !c.mini ? 0 : px(c.mini || c.pip ? 16 : 20));
+    r.whole(screen); // ekran görüntüsü kırpılmadan sığar, kamera alanı doldurur
+    r.setLayoutParams(new FrameLayout.LayoutParams(screen ? -2 : -1, screen ? -2 : -1, Gravity.CENTER));
   }
 
   /** Yan yana dizer. */
@@ -734,7 +869,7 @@ final class Arama {
     int n = tiles.size();
     for (int i = 0; i < n; i++) {
       int each = (w - gap * (n - 1)) / n;
-      place((FrameLayout) tiles.get(i)[0], (SurfaceViewRenderer) tiles.get(i)[1], screen, x + i * (each + gap), y, each, h);
+      place((FrameLayout) tiles.get(i)[0], (Goz) tiles.get(i)[1], screen, x + i * (each + gap), y, each, h);
     }
   }
 
@@ -750,8 +885,24 @@ final class Arama {
     if (c.camOn && c.live && !(c.mini && cam)) cams.add(new Object[]{c.localBox, c.local});
     if (scr) screens.add(new Object[]{c.farBox, c.far});
     if (c.sharing) screens.add(new Object[]{c.mineBox, c.mine});
-    for (FrameLayout f : new FrameLayout[]{c.farBox, c.peerBox, c.localBox, c.mineBox}) f.setVisibility(View.GONE);
+    for (FrameLayout f : new FrameLayout[]{c.farBox, c.peerBox, c.localBox, c.mineBox, c.meHolder, c.themHolder}) f.setVisibility(View.GONE);
     c.card.setVisibility(View.GONE);
+    if (pair()) { // Instagram gibi yan yana
+      int gap = px(4), half = (W - gap * 3) / 2, tall = H - gap * 2;
+      if (cam) place(c.farBox, c.far, false, gap, gap, half, tall);
+      else set(c.themHolder, gap, gap, half, tall, px(16));
+      if (c.camOn) place(c.localBox, c.local, false, gap * 2 + half, gap, half, tall);
+      else set(c.meHolder, gap * 2 + half, gap, half, tall, px(16));
+      ((ViewGroup) c.themBadge.getParent()).removeView(c.themBadge);
+      (cam ? c.farBox : c.themHolder).addView(c.themBadge);
+      ((ViewGroup) c.meBadge.getParent()).removeView(c.meBadge);
+      (c.camOn ? c.localBox : c.meHolder).addView(c.meBadge);
+      return;
+    }
+    if (c.meBadge.getParent() != c.localBox) {
+      ((ViewGroup) c.meBadge.getParent()).removeView(c.meBadge);
+      c.localBox.addView(c.meBadge);
+    }
     if (small) {
       int gap = px(2);
       if (!cams.isEmpty() && !screens.isEmpty()) {
@@ -827,17 +978,18 @@ final class Arama {
   android.util.Rational pipRatio() {
     if (c == null) return new android.util.Rational(1, 1);
     if (anyScreen()) return new android.util.Rational(9, 16);
-    if (peerCamOn() && c.camOn) return new android.util.Rational(3, 2);
+    if (c.video && c.live) return new android.util.Rational(4, 3);
     if (anyCam()) return new android.util.Rational(3, 4);
     return new android.util.Rational(1, 1);
   }
 
   /** Görüntü varsa dikey pencere, yoksa fotoğraf + ad + süre + kapatma düğmeli şerit. */
   private void miniSize() {
-    boolean video = anyCam() && c.live || anyScreen();
+    boolean video = c.video && c.live || anyCam() && c.live || anyScreen();
+    boolean two = video && pair();
     FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) c.view.getLayoutParams();
-    l.width = px(video ? 128 : 220);
-    l.height = px(video ? anyCam() && anyScreen() ? 230 : 180 : 68);
+    l.width = px(two ? 216 : video ? 128 : 220);
+    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 68);
     c.view.setLayoutParams(l);
     FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(px(video ? 32 : 44), px(video ? 32 : 44),
         video ? Gravity.RIGHT | Gravity.BOTTOM : Gravity.RIGHT | Gravity.CENTER_VERTICAL);
@@ -858,6 +1010,10 @@ final class Arama {
       l.bottomMargin = px(86);
       v.setLayoutParams(l);
       v.setElevation(px(12));
+      v.setTag(px(26));
+      v.invalidateOutline();
+      v.setClipToOutline(true);
+      v.setForeground(ui.pill(0, 26, 0xCCFFFFFF));
       c.miniEnd = ui.center("✕", 18, Color.WHITE, ui.black);
       c.miniEnd.setBackground(ui.pill(0xFFFF4D7A, 99, 0));
       c.miniEnd.setContentDescription("Aramayı kapat");
@@ -886,6 +1042,8 @@ final class Arama {
       c.miniEnd = null;
       v.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
       v.setTranslationX(0); v.setTranslationY(0); v.setElevation(0);
+      v.setClipToOutline(false);
+      v.setForeground(null);
       ui.enter(v, 0, 30, .92f, 300, 0);
     }
     paint();
@@ -956,6 +1114,7 @@ final class Arama {
     x.mine.release();
     x.far.release();
     x.other.release();
+    flipping = false;
     a.root.removeView(x.view);
     a.getSystemService(AudioManager.class).setMode(AudioManager.MODE_NORMAL);
     a.callEnded();

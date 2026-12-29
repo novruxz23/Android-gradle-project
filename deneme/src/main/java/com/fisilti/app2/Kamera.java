@@ -28,6 +28,7 @@ final class Kamera {
   private FrameLayout page;
   private Shutter shutter;
   private View veil, highlight;
+  private ImageView still; // geçişlerde bulanık son kare
   private TextView banner, clock, mirrorButton, gallery, flip;
   private HorizontalScrollView filters;
   private final TextView[] modes = new TextView[2];
@@ -59,9 +60,15 @@ final class Kamera {
       public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) { surface = st; start(); }
       public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { }
       public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { return true; }
-      public void onSurfaceTextureUpdated(SurfaceTexture st) { }
+      public void onSurfaceTextureUpdated(SurfaceTexture st) {
+        if (fresh > 0 && --fresh == 0) reveal();
+      }
     });
 
+    still = new ImageView(a);
+    still.setScaleType(ImageView.ScaleType.FIT_XY);
+    still.setVisibility(View.INVISIBLE);
+    a.at(page, still, (W - H * 3 / 4) / 2, 0, H * 3 / 4, H);
     veil = new View(a);
     veil.setBackgroundColor(Color.BLACK);
     veil.setAlpha(0);
@@ -114,7 +121,9 @@ final class Kamera {
     gallery = button("▦", 22);
     gallery.setOnClickListener(v -> { a.close(); a.pick(); });
     a.at(page, gallery, px(36), H - px(138), px(48), px(48));
-    flip = button("⟳", 22);
+    flip = button("", 22);
+    flip.setCompoundDrawablesWithIntrinsicBounds(ui.icon(Ui.I_FLIP, Color.WHITE, 24), null, null, null);
+    flip.setPadding(px(12), 0, 0, 0);
     flip.setOnClickListener(v -> turnAround());
     a.at(page, flip, W - px(84), H - px(138), px(48), px(48));
     shutter = new Shutter();
@@ -182,20 +191,54 @@ final class Kamera {
     filters.animate().translationY(y).alpha(video ? 0 : 1).setDuration(260)
         .withEndAction(() -> filters.setVisibility(a.videoMode ? View.INVISIBLE : View.VISIBLE)).start();
     shutter.to(video ? 1 : 0);
-    veil.setAlpha(.75f);
-    veil.animate().alpha(0).setDuration(420).start();
+    // bulanık kare deklanşöre doğru daire olarak çekilir, altından yeni mod çıkar
+    if (freeze()) {
+      float cx = shutter.getLeft() + shutter.getWidth() / 2f - still.getLeft(), cy = shutter.getTop() + shutter.getHeight() / 2f;
+      android.animation.Animator circle = ViewAnimationUtils.createCircularReveal(still, (int) cx, (int) cy,
+          (float) Math.hypot(still.getWidth(), still.getHeight()), 0);
+      circle.setDuration(620);
+      circle.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override public void onAnimationEnd(android.animation.Animator x) { still.setVisibility(View.INVISIBLE); }
+      });
+      circle.start();
+    }
+    veil.setBackgroundColor(Color.WHITE);
+    veil.setAlpha(.5f);
+    veil.animate().alpha(0).setDuration(320).withEndAction(() -> veil.setBackgroundColor(Color.BLACK)).start();
     view.animate().cancel();
     float sx = a.camId == 1 && !mirror() ? -1 : 1;
-    view.setScaleY(1.12f);
-    view.setScaleX(sx * 1.12f);
-    view.animate().scaleX(sx).scaleY(1).setDuration(420).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    view.setScaleY(1.18f);
+    view.setScaleX(sx * 1.18f);
+    view.animate().scaleX(sx).scaleY(1).setDuration(650).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
     banner.setText(video ? "🎥 Video" : "📷 Fotoğraf");
     banner.animate().cancel();
     banner.setAlpha(0);
     banner.setScaleX(.5f);
     banner.setScaleY(.5f);
-    banner.animate().alpha(1).scaleX(1).scaleY(1).setStartDelay(0).setDuration(260).setInterpolator(Ui.spring())
-        .withEndAction(() -> banner.animate().alpha(0).setStartDelay(350).setDuration(250).start()).start();
+    banner.setTranslationY(px(40));
+    banner.animate().alpha(1).scaleX(1).scaleY(1).translationY(0).setStartDelay(0).setDuration(340).setInterpolator(Ui.spring())
+        .withEndAction(() -> banner.animate().alpha(0).translationY(-px(30)).setStartDelay(380).setDuration(250).start()).start();
+  }
+
+  /** Son kareyi küçültüp büyüterek bulanık bir örtü yapar. */
+  private boolean freeze() {
+    Bitmap shot = view.isAvailable() ? view.getBitmap(30, 40) : null;
+    if (shot == null) return false;
+    still.animate().cancel();
+    still.setImageBitmap(shot);
+    still.setColorFilter(look.getColorFilter());
+    still.setScaleX(view.getScaleX() < 0 ? -1 : 1);
+    still.setAlpha(1f);
+    still.setVisibility(View.VISIBLE);
+    return true;
+  }
+
+  private int fresh; // yeni kameradan beklenen kare
+  private boolean turning;
+
+  private void reveal() {
+    turning = false;
+    still.animate().alpha(0).setDuration(260).withEndAction(() -> still.setVisibility(View.INVISIBLE)).start();
   }
 
   private void start() {
@@ -217,16 +260,35 @@ final class Kamera {
     } catch (Exception e) { a.say("Kamera açılamadı"); }
   }
 
+  /** Görüntü kart gibi döner; yeni kameranın ilk kareleri gelince netleşir. */
   private void turnAround() {
-    if (a.film != null || surface == null || Camera.getNumberOfCameras() < 2) return;
-    flip.animate().rotationBy(180).setDuration(350).start();
-    veil.animate().alpha(1).setDuration(140).withEndAction(() -> {
+    if (a.film != null || surface == null || turning || Camera.getNumberOfCameras() < 2) return;
+    turning = true;
+    flip.animate().rotationBy(360).setDuration(600).setInterpolator(Ui.spring()).start();
+    float far = 14000 * a.getResources().getDisplayMetrics().density;
+    View[] card = {view, still};
+    boolean frozen = freeze();
+    for (View v : card) {
+      v.setCameraDistance(far);
+      v.animate().cancel();
+    }
+    still.animate().rotationY(90).setDuration(190).start();
+    view.animate().rotationY(90).setDuration(190).withEndAction(() -> {
       if (a.overlay != page) return;
-      if (a.cam != null) { a.cam.release(); a.cam = null; }
-      a.camId = 1 - a.camId;
-      apply();
-      start();
-      veil.animate().alpha(0).setDuration(300).start();
+      if (frozen) view.setAlpha(0);
+      still.setRotationY(-90);
+      view.setRotationY(-90);
+      still.animate().rotationY(0).setDuration(260).start();
+      view.animate().rotationY(0).setDuration(260).withEndAction(() -> {
+        if (a.overlay != page) return;
+        if (a.cam != null) { a.cam.release(); a.cam = null; }
+        a.camId = 1 - a.camId;
+        apply();
+        view.setAlpha(1);
+        fresh = 3;
+        start();
+        view.postDelayed(() -> { if (turning) reveal(); }, 1500);
+      }).start();
     }).start();
   }
 

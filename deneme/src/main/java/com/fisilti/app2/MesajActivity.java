@@ -102,7 +102,7 @@ public class MesajActivity extends Activity {
     band.setBackground(new Cubuk(Cubuk.UST, MINE[tema], SURF[tema]));
     head.addView(band, -1, -1);
     at(head, tap(() -> calling(false)), px(259), px(12), px(40), px(40));
-    at(head, tap(this::videoAsk), px(304), px(12), px(40), px(40));
+    at(head, tap(() -> calling(true)), px(304), px(12), px(40), px(40));
     at(head, tap(this::more), px(347), px(12), px(40), px(40));
     pfp = new ImageView(this);
     ring = new Cerceve(this);
@@ -1690,37 +1690,7 @@ public class MesajActivity extends Activity {
 
   void more() { panels.more(); }
 
-  boolean micOn = true, camOn = true;
   ValueAnimator pulse;
-
-  void videoAsk() {
-    screen(0x61000000);
-    micOn = camOn = true;
-    LinearLayout box = new LinearLayout(this);
-    box.setOrientation(LinearLayout.VERTICAL);
-    box.setBackground(pill(0xFF262628, 20, 0));
-    box.setClickable(true);
-    String[] rows = {"Görüntülü aransın mı?", "🎤 Mikrofon açık", "📷 Kamera açık", "Ara", "Vazgeç"};
-    for (int i = 0; i < 5; i++) {
-      int n = i;
-      TextView t = label(rows[i], i == 0 ? 16.5f : 15, i == 3 ? 0xFF4DA3FF : Color.WHITE, i == 0 || i == 3 ? font(700) : medium);
-      t.setGravity(Gravity.CENTER);
-      if (i > 0) {
-        View line = new View(this);
-        line.setBackgroundColor(0xFF444446);
-        box.addView(line, -1, px(1));
-      }
-      box.addView(t, -1, px(i == 0 ? 72 : 51));
-      t.setOnClickListener(z -> {
-        if (n == 1) { micOn = !micOn; t.setText(micOn ? "🎤 Mikrofon açık" : "🔇 Mikrofon kapalı"); }
-        if (n == 2) { camOn = !camOn; t.setText(camOn ? "📷 Kamera açık" : "🚫 Kamera kapalı"); }
-        if (n == 3) { close(); arama.start(true, micOn, camOn); }
-        if (n == 4) close();
-      });
-    }
-    at(overlay, box, px(51), px(257), px(289), -2);
-    from(box, 0, 0, .8f, 300, .2f, 1.4f, .35f, 1);
-  }
 
   int vy(float css) { return Math.round(css * tall / 800f); }
 
