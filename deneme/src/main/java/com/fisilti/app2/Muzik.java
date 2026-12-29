@@ -15,7 +15,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.util.Random;
 
-/** Müzik çalar (web sürümüyle aynı): 3 hazır şarkı + kendi şarkın, JAM ile birlikte dinleme. */
+/** Müzik çalar (web sürümüyle aynı): 3 hazır şarkı, JAM ile birlikte dinleme. */
 final class Muzik {
   private static Muzik one;
   static Muzik get(Context c) { if (one == null) one = new Muzik(c.getApplicationContext()); return one; }
@@ -41,15 +41,14 @@ final class Muzik {
 
   private Muzik(Context c) {
     this.c = c;
+    new File(c.getFilesDir(), "music").delete(); // eski "kendi şarkın" dosyası
     audio = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
   }
 
-  private File custom() { return new File(c.getFilesDir(), "music"); }
-  int count() { return custom().exists() ? 4 : 3; }
-  String name(int i) { return i < 3 ? NAMES[i] : "Kendi şarkın"; }
+  int count() { return NAMES.length; }
+  String name(int i) { return NAMES[i]; }
 
   Bitmap cover(int i) {
-    if (i > 2) return null;
     if (covers[i] == null) try (InputStream in = c.getAssets().open("muzik/" + i + ".jpg")) {
       BitmapFactory.Options o = new BitmapFactory.Options();
       o.inSampleSize = 2;
@@ -69,9 +68,9 @@ final class Muzik {
       player = new MediaPlayer();
       player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
           .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-      if (index < 3) try (AssetFileDescriptor f = c.getAssets().openFd("muzik/" + index + ".mp3")) {
+      try (AssetFileDescriptor f = c.getAssets().openFd("muzik/" + index + ".mp3")) {
         player.setDataSource(f.getFileDescriptor(), f.getStartOffset(), f.getLength());
-      } else player.setDataSource(custom().getPath());
+      }
       player.prepare();
       player.setOnCompletionListener(m -> {
         if (loop) { m.seekTo(0); m.start(); changed(); }
@@ -81,7 +80,6 @@ final class Muzik {
       return true;
     } catch (Exception e) {
       release();
-      if (index == 3) custom().delete();
       return false;
     }
   }
@@ -135,12 +133,6 @@ final class Muzik {
     changed();
   }
 
-  void customPicked() {
-    boolean ok = load(3);
-    if (ok) start();
-    changed();
-  }
-
   void jamSwitch() {
     jam = !jam;
     if (jam) {
@@ -154,7 +146,7 @@ final class Muzik {
   }
 
   private void send() {
-    if (!jam || index > 2) return;
+    if (!jam) return;
     leader = true;
     sentAt = System.currentTimeMillis();
     say(1, playing(), position() / 1000.0);

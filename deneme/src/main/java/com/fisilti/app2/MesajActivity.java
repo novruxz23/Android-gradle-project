@@ -223,31 +223,65 @@ public class MesajActivity extends Activity {
     root.addOnLayoutChangeListener((v, l, t, r, b2, a, b3, c, d) -> tall = Math.max(tall, b2 - t));
     View fab = new View(this) {
       private final Paint ring = new Paint(1);
+      private final Path note = Ui.svg("M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z");
+      private Shader fill;
       @Override protected void onDraw(Canvas c) {
-        if (!Muzik.get(getContext()).playing()) return;
-        float t = android.os.SystemClock.uptimeMillis() % 2000 / 2000f, r = getWidth() / 2f;
-        ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(2 * u); ring.setColor(ui.accent);
-        for (int i = 0; i < 2; i++) {
-          float q = (t + i * .5f) % 1;
-          ring.setAlpha((int) (180 * (1 - q)));
-          c.drawCircle(r, r, r * (.72f + .28f * q), ring);
+        boolean on = Muzik.get(getContext()).playing();
+        long now = android.os.SystemClock.uptimeMillis();
+        float r = getWidth() / 2f, disc = r * .72f;
+        float up = (float) Math.sin(now % 3600 / 3600f * 6.2832f) * 2.5f * u; // süzülür
+        c.save();
+        c.translate(0, up);
+        if (on) {
+          float t = now % 2000 / 2000f;
+          ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(2 * u); ring.setColor(ui.accent);
+          for (int i = 0; i < 2; i++) {
+            float q = (t + i * .5f) % 1;
+            ring.setAlpha((int) (180 * (1 - q)));
+            c.drawCircle(r, r, disc + (r - disc) * q, ring);
+          }
         }
-        postInvalidateDelayed(33);
+        if (fill == null) fill = new LinearGradient(r - disc, r - disc, r + disc, r + disc, ui.accent, ui.mine, Shader.TileMode.CLAMP);
+        ring.setStyle(Paint.Style.FILL);
+        ring.setColor(Color.BLACK);
+        ring.setShadowLayer(8 * u, 0, 4 * u, 0x40000000);
+        ring.setShader(fill);
+        c.drawCircle(r, r, disc, ring);
+        ring.setShader(null);
+        ring.clearShadowLayer();
+        ring.setColor(Color.WHITE);
+        float beat = on ? 1 + .18f * (float) Math.max(0, Math.sin(now % 1000 / 1000f * 6.2832f)) : 1;
+        c.translate(r, r);
+        c.rotate((beat - 1) * 44);
+        c.scale(19 * u / 24 * beat, 19 * u / 24 * beat);
+        c.translate(-12, -12);
+        c.drawPath(note, ring);
+        c.restore();
+        postInvalidateDelayed(on ? 33 : 66);
       }
     };
     fab.setOnClickListener(z -> music());
     Muzik.get(this).sync = sync;
     Muzik.get(this).fab = fab::invalidate;
     fab.setContentDescription("Müzik");
-    fab.setOnLongClickListener(z -> { pickSong(); return true; });
-    root.addView(fab, new FrameLayout.LayoutParams(1, 1));
-    root.post(() -> {
+    Ui.press(fab);
+    root.addView(fab, new FrameLayout.LayoutParams(px(54), px(54)));
+    fab.setVisibility(View.INVISIBLE);
+    // yanıt çubuğu, çıkartmalar ya da klavye açılınca düğme onların üstüne çıkar
+    root.getViewTreeObserver().addOnPreDrawListener(() -> {
       int W = root.getWidth(), H = getResources().getDisplayMetrics().heightPixels;
+      if (W == 0 || scroll.getHeight() == 0) return true;
       float k = Math.max(W / 392f, H / 800f);
-      FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(px(48), px(48));
-      fp.leftMargin = Math.round(357 * k - (392 * k - W) / 2) - px(24);
-      fp.topMargin = Math.round(692 * k - (800 * k - H) / 2) - px(24);
-      fab.setLayoutParams(fp);
+      int[] s = new int[2], o = new int[2];
+      scroll.getLocationInWindow(s);
+      root.getLocationInWindow(o);
+      float x = 357 * k - (392 * k - W) / 2 - fab.getWidth() / 2f;
+      float y = Math.min(692 * k - (800 * k - H) / 2 - fab.getHeight() / 2f, s[1] - o[1] + scroll.getHeight() - fab.getHeight());
+      if (fab.getX() != x) fab.setX(x);
+      if (fab.getY() != y) fab.setY(y);
+      int see = recBar.getVisibility() == View.VISIBLE ? View.INVISIBLE : View.VISIBLE;
+      if (fab.getVisibility() != see) fab.setVisibility(see);
+      return true;
     });
     applyBackground();
     header();
@@ -1489,16 +1523,6 @@ public class MesajActivity extends Activity {
       sendAll(picked, videos);
       return;
     }
-    if (code == 6) {
-      try (InputStream in = getContentResolver().openInputStream(data.getData());
-           OutputStream out = new FileOutputStream(new File(getFilesDir(), "music"))) {
-        byte[] buf = new byte[65536];
-        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-      } catch (IOException e) { say("Şarkı açılamadı"); return; }
-      Muzik.get(this).customPicked();
-      music();
-      return;
-    }
     if (code == 5) { attach(data.getData()); return; }
     if (code == 4) {
       try (FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "avatar.jpg"))) {
@@ -2022,8 +2046,6 @@ public class MesajActivity extends Activity {
       return;
     }
   }
-
-  void pickSong() { startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("audio/*"), 6); }
 
   void music() { MuzikKutusu.open(this); }
 

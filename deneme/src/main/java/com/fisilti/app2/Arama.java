@@ -83,6 +83,7 @@ final class Arama {
     Rtc.init(a);
     new Thread(() -> ice = Rtc.ice()).start();
     AramaServis.kapat = this::hangup;
+    a.handler.postDelayed(() -> new Thread(this::build).start(), 2500); // ağır hazırlık arama açılmadan yapılsın
   }
 
   private int px(float v) { return ui.px(v); }
@@ -113,8 +114,8 @@ final class Arama {
     c.muted = !micOn;
     screen(a.sync.online() ? "Çalıyor…" : "Aranıyor…");
     media();
-    if (video && camOn) camera(true);
     buttons();
+    if (video && camOn) cameraSoon();
     c.tone = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70);
     c.tone.startTone(ToneGenerator.TONE_SUP_RINGTONE);
     Call mine = c;
@@ -233,7 +234,7 @@ final class Arama {
     c.accepted = true;
     connecting();
     media();
-    if (c.video) camera(true);
+    if (c.video) cameraSoon();
     buttons();
     signal("accept", null, c.peer);
   }
@@ -320,17 +321,32 @@ final class Arama {
 
   /* ---- WebRTC ---- */
 
-  private void media() {
+  private synchronized void build() {
     if (factory == null) factory = PeerConnectionFactory.builder()
         .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(), true, true))
         .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext()))
         .createPeerConnectionFactory();
+  }
+
+  private void media() {
+    build();
     AudioManager am = a.getSystemService(AudioManager.class);
     am.setMode(AudioManager.MODE_IN_COMMUNICATION);
     am.setSpeakerphoneOn(c.video);
     c.micSource = factory.createAudioSource(new MediaConstraints());
     c.mic = factory.createAudioTrack("mic", c.micSource);
     c.mic.setEnabled(!c.muted);
+  }
+
+  /** Ekran açılış animasyonu bitsin, kamera sonra başlasın. */
+  private void cameraSoon() {
+    Call mine = c;
+    a.handler.postDelayed(() -> {
+      if (c != mine || c.camOn) return;
+      camera(true);
+      buttons();
+      state();
+    }, 320);
   }
 
   private void camera(boolean on) {
@@ -540,6 +556,7 @@ final class Arama {
     c.cardPhoto.setBackground(ui.pill(0x55FFFFFF, 99, 0));
     c.halo = c.stage.new Halka(a, c.cardPhoto);
     c.card.setClipChildren(false);
+    c.card.setClipToPadding(false);
     c.cardName = ui.label(a.peerName(), 14, Color.WHITE, ui.black);
     c.cardName.setSingleLine();
     c.cardName.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -751,7 +768,7 @@ final class Arama {
     boolean video = c.shown != null, small = c.mini || c.pip, dual = anyScreen() && anyCam(), pair = pair();
     c.view.setBackground((video || dual || pair) && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK})
         : c.mini ? c.video && c.live || anyScreen() ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : c.stage.back(px(26)) : background());
-    c.stage.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
+    c.stage.setVisibility(video || dual || small ? View.INVISIBLE : View.VISIBLE);
     c.middle.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
     c.topName.setVisibility((video || dual) && !small ? View.VISIBLE : View.GONE);
     c.buttons.setVisibility(small ? View.GONE : View.VISIBLE);
@@ -943,7 +960,7 @@ final class Arama {
     c.card.setGravity(row ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
     c.card.setPadding(px(8), 0, px(8), 0);
     c.card.setBackgroundColor(strip ? 0x55000000 : Color.TRANSPARENT);
-    int box = c.halo.face(px(strip ? 30 : c.mini ? 64 : 54));
+    int box = c.halo.face(px(strip ? 26 : c.mini ? 70 : 60));
     c.card.addView(c.halo, Ui.lp(box, box, 0, 0, row ? px(2) : 0, 0));
     LinearLayout text = new LinearLayout(a);
     text.setOrientation(LinearLayout.VERTICAL);
@@ -993,8 +1010,8 @@ final class Arama {
     boolean video = c.video && c.live || anyCam() && c.live || anyScreen();
     boolean two = video && pair();
     FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) c.view.getLayoutParams();
-    l.width = px(two ? 216 : video ? 128 : 136);
-    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 170);
+    l.width = px(two ? 216 : video ? 128 : 172);
+    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 200);
     c.view.setLayoutParams(l);
     FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(px(video ? 32 : 28), px(video ? 32 : 28),
         Gravity.RIGHT | (video ? Gravity.BOTTOM : Gravity.TOP));

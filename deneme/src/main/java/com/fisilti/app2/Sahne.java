@@ -59,9 +59,8 @@ final class Sahne extends View {
   /** 0-1 arası ses seviyeleri. */
   void level(double their, double mine) {
     float t = shape(their), m = shape(mine);
-    boolean seen = getVisibility() == VISIBLE; // gizliyken parçacık biriktirme
-    if (seen && t - themGoal > .22f) burst(t, left);
-    if (seen && m - meGoal > .22f) burst(m * .7f, right);
+    if (t - themGoal > .22f) burst(t, left);
+    if (m - meGoal > .22f) burst(m * .7f, right);
     themGoal = t;
     meGoal = m;
   }
@@ -70,12 +69,23 @@ final class Sahne extends View {
 
   private void burst(float power, int color) {
     rings.add(new float[]{0, power, color});
-    float cx = centerX(), cy = centerY();
-    for (int i = 0; i < 6 + power * 12; i++) {
+    for (int i = 0; i < 6 + power * 12; i++) { // yerler fotoğrafın merkezine göre
       float an = random.nextFloat() * 6.283f, sp = (60 + random.nextFloat() * 160 * power) * u;
-      bits.add(new float[]{cx + (float) Math.cos(an) * 74 * u, cy + (float) Math.sin(an) * 74 * u,
+      bits.add(new float[]{(float) Math.cos(an) * 74 * u, (float) Math.sin(an) * 74 * u,
           (float) Math.cos(an) * sp, (float) Math.sin(an) * sp, 1, color});
     }
+    while (rings.size() > 14) rings.remove(0);
+    while (bits.size() > 140) bits.remove(0);
+  }
+
+  private float step() {
+    long now = SystemClock.uptimeMillis();
+    float dt = Math.min(.05f, (now - last) / 1000f);
+    last = now;
+    time += dt;
+    them += (themGoal - them) * Math.min(1, dt * 14);
+    me += (meGoal - me) * Math.min(1, dt * 14);
+    return dt;
   }
 
   private float centerX() { return getWidth() / 2f; }
@@ -104,13 +114,7 @@ final class Sahne extends View {
   @Override protected void onDraw(Canvas c) {
     int W = getWidth(), H = getHeight();
     if (W == 0 || glowL == null) return;
-    long now = SystemClock.uptimeMillis();
-    float dt = Math.min(.05f, (now - last) / 1000f);
-    last = now;
-    time += dt;
-    them += (themGoal - them) * Math.min(1, dt * 14);
-    me += (meGoal - me) * Math.min(1, dt * 14);
-
+    float dt = step();
     c.drawColor(Ui.mix(Ui.mix(left, right, .5f), Color.BLACK, .78f));
     p.setColor(Color.BLACK);
     float drift = (float) Math.sin(time * .35f) * 26 * u;
@@ -119,7 +123,12 @@ final class Sahne extends View {
     p.setShader(shade);
     c.drawRect(0, 0, W, H, p);
 
-    float cx = centerX(), cy = centerY();
+    effects(c, centerX(), centerY(), dt);
+    if (isShown()) postInvalidateOnAnimation();
+  }
+
+  /** Işık halesi, dalgalar, halkalar ve parıltılar; merkez fotoğrafın ortası. */
+  private void effects(Canvas c, float cx, float cy, float dt) {
     p.setShader(halo);
     p.setAlpha((int) (255 * (.5f + .5f * Math.max(them, me * .6f))));
     c.save();
@@ -160,9 +169,9 @@ final class Sahne extends View {
       b[0] += b[2] * dt; b[1] += b[3] * dt; b[2] *= .95f; b[3] *= .95f;
       p.setColor(Ui.mix((int) b[5], Color.WHITE, .5f));
       p.setAlpha((int) (255 * b[4]));
-      c.drawCircle(b[0], b[1], (1 + 2.6f * b[4]) * u, p);
+      c.drawCircle(cx + b[0], cy + b[1], (1 + 2.6f * b[4]) * u, p);
     }
-    if (isShown()) postInvalidateOnAnimation();
+    p.setAlpha(255);
   }
 
   private void glow(Canvas c, Shader s, float x, float y, float scale) {
@@ -201,15 +210,10 @@ final class Sahne extends View {
     return g;
   }
 
-  /** Küçük penceredeki fotoğraf: konuşulunca çevresi fotoğrafın renkleriyle parlar. */
+  /** Küçük penceredeki fotoğraf: büyük ekrandaki animasyonun aynısı, fotoğrafa göre küçültülmüş. */
   final class Halka extends FrameLayout {
     private final View photo;
-    private final Paint q = new Paint(1);
-    private final RectF oval = new RectF();
-    private RadialGradient a1, a2;
-    private SweepGradient sweep;
-    private float v, t;
-    private long before = SystemClock.uptimeMillis();
+    private int size = 1;
 
     Halka(Context c, View photo) {
       super(c);
@@ -219,51 +223,23 @@ final class Sahne extends View {
     }
 
     /** Fotoğraf çapını ayarlar, görünümün gereken kenarını döndürür. */
-    int face(int size) {
-      photo.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
-      return Math.round(size * 1.6f);
-    }
-
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-      float r = Math.max(1, w * .36f);
-      a1 = new RadialGradient(0, 0, r, new int[]{alpha(left, 255), alpha(left, 150), clear(left)}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP);
-      a2 = new RadialGradient(0, 0, r, new int[]{alpha(right, 255), alpha(right, 150), clear(right)}, new float[]{0, .55f, 1}, Shader.TileMode.CLAMP);
-      int light1 = Ui.mix(left, Color.WHITE, .3f), light2 = Ui.mix(right, Color.WHITE, .3f);
-      sweep = new SweepGradient(w / 2f, h / 2f, new int[]{light2, light1, light1, light2, light2}, new float[]{0, .25f, .6f, .85f, 1});
+    int face(int face) {
+      size = face;
+      photo.setLayoutParams(new FrameLayout.LayoutParams(face, face, Gravity.CENTER));
+      return Math.round(face * 1.75f);
     }
 
     @Override protected void onDraw(Canvas c) {
-      if (a1 == null) return;
-      long now = SystemClock.uptimeMillis();
-      float dt = Math.min(.05f, (now - before) / 1000f);
-      before = now;
-      t += dt;
-      float goal = calling ? .3f + .2f * (float) Math.sin(t * 3.2f) : Math.max(themGoal, meGoal * .8f);
-      v += (goal - v) * Math.min(1, dt * 14);
-      float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() / 3.2f;
-      // iki yandan ışıma
-      float shift = r * .42f, turn = t * 2.2f, big = .85f + v * .5f;
-      for (int i = 0; i < 2; i++) {
-        float sign = i == 0 ? -1 : 1;
-        c.save();
-        c.translate(cx + sign * shift * (float) Math.cos(turn * .5f), cy + sign * shift * (float) Math.sin(turn * .5f));
-        c.scale(big, big);
-        q.setStyle(Paint.Style.FILL);
-        q.setShader(i == 0 ? a1 : a2);
-        q.setAlpha((int) (255 * Math.min(1, .25f + v)));
-        c.drawCircle(0, 0, getWidth() * .36f, q);
-        c.restore();
-      }
-      q.setShader(sweep);
-      q.setStyle(Paint.Style.STROKE);
-      for (int i = 0; i < 2; i++) {
-        float rad = r + (2.5f + i * 5) * u + v * (2 + i * 4) * u + (i == 1 ? (float) Math.sin(t * 11) * v * 2 * u : 0);
-        q.setStrokeWidth((i == 0 ? 2 + 2.5f * v : 1.5f) * u);
-        q.setAlpha((int) (i == 0 ? 170 + 85 * v : 230 * v));
-        oval.set(cx - rad, cy - rad, cx + rad, cy + rad);
-        c.drawOval(oval, q);
-      }
-      q.setShader(null);
+      if (halo == null) return; // sahne henüz ölçülmedi
+      float dt = step(), cx = getWidth() / 2f, cy = getHeight() / 2f, k = size / (132 * u);
+      c.save();
+      c.scale(k, k, cx, cy);
+      effects(c, cx, cy, dt);
+      c.restore();
+      wave.setStyle(Paint.Style.STROKE);
+      wave.setColor(Color.WHITE);
+      wave.setStrokeWidth(2 * u);
+      c.drawCircle(cx, cy, size / 2f + u, wave);
       if (isShown()) postInvalidateOnAnimation();
     }
   }

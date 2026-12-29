@@ -29,7 +29,8 @@ final class Kamera {
   private Shutter shutter;
   private View veil, highlight;
   private ImageView still; // geçişlerde bulanık son kare
-  private TextView banner, clock, mirrorButton, gallery, flip;
+  private TextView banner, clock, mirrorButton, flip;
+  private View gallery;
   private HorizontalScrollView filters;
   private final TextView[] modes = new TextView[2];
   private long started;
@@ -118,9 +119,11 @@ final class Kamera {
     filters.addView(row);
     a.at(page, filters, 0, H - px(228), W, px(68));
 
-    gallery = button("▦", 22);
+    gallery = new Deste();
+    gallery.setContentDescription("Galeriden seç");
+    Ui.press(gallery);
     gallery.setOnClickListener(v -> { a.close(); a.pick(); });
-    a.at(page, gallery, px(36), H - px(138), px(48), px(48));
+    a.at(page, gallery, px(30), H - px(144), px(60), px(60));
     flip = button("", 22);
     flip.setCompoundDrawablesWithIntrinsicBounds(ui.icon(Ui.I_FLIP, Color.WHITE, 24), null, null, null);
     flip.setPadding(px(12), 0, 0, 0);
@@ -145,6 +148,69 @@ final class Kamera {
     }
     mode(a.videoMode, false);
     a.root.addView(page, -1, -1);
+  }
+
+  /** Üst üste duran fotoğraf kartları; öndeki, sohbetteki son fotoğraf. */
+  private final class Deste extends View {
+    private final Paint p = new Paint(3);
+    private final RectF r = new RectF();
+    private Bitmap last;
+
+    Deste() {
+      super(a);
+      for (int i = a.list.length() - 1; i >= 0 && last == null; i--) {
+        org.json.JSONObject m = a.list.optJSONObject(i);
+        if (m != null && m.has("img")) last = a.small(m.optString("img"), px(60));
+      }
+    }
+
+    private void card(Canvas c, float turn, int fill) {
+      float u = getWidth() / 60f;
+      c.save();
+      c.rotate(turn, getWidth() / 2f, getHeight() / 2f);
+      r.set(9 * u, 9 * u, 51 * u, 51 * u);
+      p.setShader(null);
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(fill);
+      c.drawRoundRect(r, 12 * u, 12 * u, p);
+      c.restore();
+    }
+
+    @Override protected void onDraw(Canvas c) {
+      float u = getWidth() / 60f;
+      card(c, -16, 0x66FFFFFF);
+      card(c, 9, Ui.alpha(Ui.mix(ui.accent, Color.WHITE, .45f), .9f));
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(Color.WHITE);
+      r.set(8 * u, 8 * u, 52 * u, 52 * u);
+      c.drawRoundRect(r, 13 * u, 13 * u, p);
+      r.inset(2.6f * u, 2.6f * u);
+      Path clip = new Path();
+      clip.addRoundRect(r, 11 * u, 11 * u, Path.Direction.CW);
+      c.save();
+      c.clipPath(clip);
+      if (last != null) {
+        float k = Math.max(r.width() / last.getWidth(), r.height() / last.getHeight());
+        float w = last.getWidth() * k, h = last.getHeight() * k;
+        c.drawBitmap(last, null, new RectF(r.centerX() - w / 2, r.centerY() - h / 2, r.centerX() + w / 2, r.centerY() + h / 2), p);
+      } else { // fotoğraf yoksa güneşli dağ simgesi
+        p.setShader(new LinearGradient(0, r.top, 0, r.bottom, Ui.mix(ui.accent, Color.WHITE, .5f), ui.accent, Shader.TileMode.CLAMP));
+        c.drawRect(r, p);
+        p.setShader(null);
+        p.setColor(0xFFFFF3B0);
+        c.drawCircle(23 * u, 22 * u, 4.5f * u, p);
+        p.setColor(Color.WHITE);
+        Path hills = new Path();
+        hills.moveTo(10 * u, 50 * u);
+        hills.lineTo(24 * u, 32 * u);
+        hills.lineTo(33 * u, 42 * u);
+        hills.lineTo(40 * u, 35 * u);
+        hills.lineTo(52 * u, 50 * u);
+        hills.close();
+        c.drawPath(hills, p);
+      }
+      c.restore();
+    }
   }
 
   private TextView button(String s, float size) {
@@ -241,23 +307,43 @@ final class Kamera {
     still.animate().alpha(0).setDuration(260).withEndAction(() -> still.setVisibility(View.INVISIBLE)).start();
   }
 
+  /** Kamerayı açmak yavaştır; ekran donmasın diye arka planda açılır. */
   private void start() {
-    try {
-      Camera.getCameraInfo(a.camId, info);
-      a.cam = Camera.open(a.camId);
-      Camera.Parameters pr = a.cam.getParameters();
-      if (pr.getSupportedFocusModes().contains("continuous-picture")) pr.setFocusMode("continuous-picture");
-      pr.setRotation(info.orientation);
-      Camera.Size s = null, b = null;
-      for (Camera.Size z : pr.getSupportedPreviewSizes()) if (z.width * 3 == z.height * 4 && z.width <= 1600 && (s == null || z.width > s.width)) s = z;
-      for (Camera.Size z : pr.getSupportedPictureSizes()) if (z.width * 3 == z.height * 4 && z.width <= 4200 && (b == null || z.width > b.width)) b = z;
-      if (s != null) pr.setPreviewSize(s.width, s.height);
-      if (b != null) pr.setPictureSize(b.width, b.height);
-      a.cam.setParameters(pr);
-      a.cam.setDisplayOrientation(a.camId == 1 ? (360 - info.orientation) % 360 : info.orientation);
-      a.cam.setPreviewTexture(surface);
-      a.cam.startPreview();
-    } catch (Exception e) { a.say("Kamera açılamadı"); }
+    final int id = a.camId;
+    final FrameLayout mine = page;
+    final SurfaceTexture target = surface;
+    new Thread(() -> {
+      Camera cam = null;
+      Camera.CameraInfo about = new Camera.CameraInfo();
+      synchronized (Kamera.class) {
+        try {
+          Camera.getCameraInfo(id, about);
+          cam = Camera.open(id);
+          Camera.Parameters pr = cam.getParameters();
+          if (pr.getSupportedFocusModes().contains("continuous-picture")) pr.setFocusMode("continuous-picture");
+          pr.setRotation(about.orientation);
+          Camera.Size s = null, b = null;
+          for (Camera.Size z : pr.getSupportedPreviewSizes()) if (z.width * 3 == z.height * 4 && z.width <= 1600 && (s == null || z.width > s.width)) s = z;
+          for (Camera.Size z : pr.getSupportedPictureSizes()) if (z.width * 3 == z.height * 4 && z.width <= 4200 && (b == null || z.width > b.width)) b = z;
+          if (s != null) pr.setPreviewSize(s.width, s.height);
+          if (b != null) pr.setPictureSize(b.width, b.height);
+          cam.setParameters(pr);
+          cam.setDisplayOrientation(id == 1 ? (360 - about.orientation) % 360 : about.orientation);
+          cam.setPreviewTexture(target);
+          cam.startPreview();
+        } catch (Exception e) {
+          if (cam != null) cam.release();
+          cam = null;
+        }
+      }
+      Camera ready = cam;
+      a.handler.post(() -> {
+        if (a.overlay != mine || a.camId != id || a.cam != null) { if (ready != null) ready.release(); return; }
+        if (ready == null) { a.say("Kamera açılamadı"); return; }
+        info = about;
+        a.cam = ready;
+      });
+    }).start();
   }
 
   /** Görüntü kart gibi döner; yeni kameranın ilk kareleri gelince netleşir. */

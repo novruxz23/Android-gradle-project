@@ -34,7 +34,7 @@ final class MuzikKutusu {
   private Equalizer eq;
   private Seek seek;
   private TextView title, now, total, jam;
-  private ImageView play, loop, shuffle;
+  private ImageView play, loop, shuffle, blur;
   private LinearLayout list;
   private int listed = -1, shown = -1, sign = -1;
 
@@ -102,17 +102,19 @@ final class MuzikKutusu {
     list = new LinearLayout(a);
     list.setOrientation(LinearLayout.VERTICAL);
     col.addView(list, Ui.lp(-1, -2, 0, px(6), 0, 0));
-    TextView own = ui.center("＋ Kendi şarkını ekle", 13, ui.accent, ui.bold);
-    own.setOnClickListener(v -> { a.close(); a.pickSong(); });
-    col.addView(own, -1, px(36));
-
-    ScrollView box = new ScrollView(a);
-    box.setVerticalScrollBarEnabled(false);
+    ScrollView sc = new ScrollView(a);
+    sc.setVerticalScrollBarEnabled(false);
+    sc.addView(col);
+    FrameLayout box = new FrameLayout(a);
+    blur = new ImageView(a);
+    blur.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    blur.setAlpha(.34f);
+    box.addView(blur, -1, -1);
+    box.addView(sc, -1, -2);
     box.setBackground(ui.pill(ui.surf, 26, Ui.alpha(ui.accent, .3f)));
     box.setClipToOutline(true);
     box.setElevation(px(14));
     box.setClickable(true);
-    box.addView(col);
     int width = Math.min(px(270), a.root.getWidth() - px(24));
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.RIGHT);
     lp.setMargins(px(12), px(70), px(12), px(80));
@@ -131,6 +133,17 @@ final class MuzikKutusu {
       @Override public void onViewDetachedFromWindow(View v) { m.ui = null; }
     });
     if (m.playing()) m.tick();
+  }
+
+  private android.graphics.drawable.Drawable toggle(boolean on) {
+    Bitmap b = Bitmap.createBitmap(px(34), px(19), Bitmap.Config.ARGB_8888);
+    Canvas c = new Canvas(b);
+    Paint p = new Paint(1);
+    p.setColor(on ? ui.accent : Ui.alpha(ui.fg, .22f));
+    c.drawRoundRect(new RectF(0, 0, b.getWidth(), b.getHeight()), px(10), px(10), p);
+    p.setColor(Color.WHITE);
+    c.drawCircle(on ? b.getWidth() - px(9.5f) : px(9.5f), px(9.5f), px(7.5f), p);
+    return new android.graphics.drawable.BitmapDrawable(a.getResources(), b);
   }
 
   private LinearLayout.LayoutParams center(int w, int h, int top, int bottom) {
@@ -158,6 +171,11 @@ final class MuzikKutusu {
       shown = m.index;
       title.setText(m.name(shown));
       disc.set(m.cover(shown));
+      Bitmap art = m.cover(shown); // kapağın bulanığı panelin arkasında
+      if (art != null) blur.setImageBitmap(Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true));
+      blur.animate().cancel();
+      blur.setAlpha(0f);
+      blur.animate().alpha(.34f).setDuration(400).start();
     }
     int state = (on ? 1 : 0) | (m.loop ? 2 : 0) | (m.shuffle ? 4 : 0) | (m.jam ? 8 : 0) | m.index << 4;
     int d = m.duration();
@@ -168,10 +186,9 @@ final class MuzikKutusu {
     play.setImageDrawable(new Fill(on ? PAUSE : PLAY, Color.WHITE, px(22)));
     loop.setImageDrawable(new Fill(LOOP, m.loop ? ui.accent : ui.fg, px(20)));
     shuffle.setImageDrawable(new Fill(SHUFFLE, m.shuffle ? ui.accent : ui.fg, px(20)));
-    jam.setText(m.jam ? "JAM ●" : "JAM ○");
-    jam.setTextColor(m.jam ? Color.WHITE : ui.fg);
-    jam.setPadding(px(11), 0, px(11), 0);
-    jam.setBackground(ui.pill(m.jam ? ui.accent : Ui.alpha(ui.accent, .14f), 99, 0));
+    jam.setText("JAM");
+    jam.setCompoundDrawablesWithIntrinsicBounds(null, null, toggle(m.jam), null);
+    jam.setCompoundDrawablePadding(px(8));
     disc.animate().scaleX(on ? 1 : .93f).scaleY(on ? 1 : .93f).setDuration(500).setInterpolator(Ui.spring()).start();
     eq.on = on;
     eq.invalidate();
