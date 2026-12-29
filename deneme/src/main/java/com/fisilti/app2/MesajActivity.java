@@ -707,7 +707,11 @@ public class MesajActivity extends Activity {
         JSONObject old = sync.docs.optJSONObject(path);
         JSONObject d = old == null ? new JSONObject().put("uid", sync.id).put("ts", m.getLong("ts")).put("text", m.optString("text"))
             .put("reactions", new JSONObject()) : new JSONObject(old.toString());
-        if (old == null && m.has("reply")) d.put("reply", new JSONObject().put("t", m.getString("reply")));
+        if (old == null && m.has("reply")) {
+          JSONObject q = new JSONObject().put("t", m.getString("reply"));
+          if (m.has("rts")) q.put("ts", m.getLong("rts"));
+          d.put("reply", q);
+        }
         if (old == null && m.has("gift")) d.put("gift", m.getInt("gift") + 1); // WebView'de 1'den başlar
         if (old == null && m.has("call")) d.put("call", m.getJSONObject("call"));
         if (old == null && m.optBoolean("ayna")) d.put("ayna", true);
@@ -949,6 +953,7 @@ public class MesajActivity extends Activity {
         m.put("text", m.has("file") ? "📄 " + m.optString("name") : media ? "" : body(d));
         JSONObject q = d.optJSONObject("reply"), r = d.optJSONObject("reactions");
         if (q != null) m.put("reply", q.optString("t"));
+        if (q != null && q.optLong("ts") > 0) m.put("rts", q.optLong("ts"));
         m.remove("react"); m.remove("peerReact"); m.remove("peer");
         if (r != null) {
           String mine = r.optString(sync.id), other = "";
@@ -1068,6 +1073,7 @@ public class MesajActivity extends Activity {
       if (edit >= 0) { list.getJSONObject(edit).put("text", t).put("edited", System.currentTimeMillis()); save(); input.setText(""); cancel(); render(); return; }
       JSONObject m = new JSONObject().put("text", t).put("ts", System.currentTimeMillis());
       if (reply != null) m.put("reply", reply);
+      if (reply != null && replyTs > 0) m.put("rts", replyTs);
       input.setText("");
       cancel();
       push(m);
@@ -1078,7 +1084,11 @@ public class MesajActivity extends Activity {
     if (demo) try { m.put("demo", true); } catch (JSONException e) { }
     try {
       if (batchAlbum != null && m.has("img") && !m.has("vid")) m.put("album", batchAlbum);
-      if (shotReply != null && (m.has("img") || m.has("stk"))) { m.put("reply", shotReply); shotReply = null; }
+      if (shotReply != null && (m.has("img") || m.has("stk"))) {
+        m.put("reply", shotReply);
+        if (shotTs > 0) m.put("rts", shotTs);
+        shotReply = null;
+      }
     } catch (JSONException e) { }
     if (m.has("voice") && new File(m.optString("voice")).length() > 700_000) say("Ses çok uzun, karşıya gönderilmedi");
     else if (m.has("vid") && new File(m.optString("vid")).length() > 50_000_000) say("Video çok büyük, karşıya gönderilmedi");
@@ -1112,6 +1122,18 @@ public class MesajActivity extends Activity {
     return t;
   }
 
+  /** Yanıtlanan fotoğraf, video ya da çıkartmanın dosyası. */
+  String replyShot(long ts) {
+    if (ts <= 0) return null;
+    for (int i = list.length() - 1; i >= 0; i--) {
+      JSONObject m = list.optJSONObject(i);
+      if (m.optLong("ts") != ts) continue;
+      String path = m.has("img") ? m.optString("img") : m.has("stk") ? m.optString("stk") : "";
+      if (!path.isEmpty() && new File(path).exists()) return path;
+    }
+    return null;
+  }
+
   void quoteBar(String title, String body) {
     rbar.removeAllViews();
     LinearLayout col2 = new LinearLayout(this);
@@ -1120,6 +1142,17 @@ public class MesajActivity extends Activity {
     TextView b = label(body, 13.5f, ui.fg, medium);
     b.setSingleLine(true); b.setEllipsize(TextUtils.TruncateAt.END);
     col2.addView(b);
+    String shot = replyShot(replyTs);
+    if (shot != null) {
+      ImageView thumb = new ImageView(this);
+      thumb.setImageBitmap(small(shot, px(44)));
+      thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      thumb.setBackground(pill(0, 10, 0));
+      thumb.setClipToOutline(true);
+      LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(px(44), px(44));
+      tl.rightMargin = px(10);
+      rbar.addView(thumb, tl);
+    }
     rbar.addView(col2, new LinearLayout.LayoutParams(0, -2, 1));
     TextView x = label("×", 20, ui.accent, medium);
     x.setPadding(px(12), 0, px(6), 0);
@@ -1130,19 +1163,20 @@ public class MesajActivity extends Activity {
     ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
   }
 
-  void cancel() { reply = null; edit = -1; rbar.setVisibility(View.GONE); }
+  void cancel() { reply = null; replyTs = 0; edit = -1; rbar.setVisibility(View.GONE); }
 
   String batchAlbum, shotReply;
+  long replyTs, shotTs;
   private boolean hidden;
 
-  /** Birlikte gönderilen en az 4 fotoğraf tek albüm olur: {ilk sıra, adet} ya da null. */
-  private int[] albumRun(int i) {
+  /** Birlikte gönderilen fotoğraflar (2 ve üstü) tek albüm olur: {ilk sıra, adet} ya da null. */
+  int[] albumRun(int i) {
     String key = list.optJSONObject(i).optString("album");
     if (key.isEmpty()) return null;
     int from = i, to = i;
     while (from > 0 && inAlbum(from - 1, key)) from--;
     while (to + 1 < list.length() && inAlbum(to + 1, key)) to++;
-    return to - from + 1 >= 4 && inAlbum(i, key) ? new int[]{from, to - from + 1} : null;
+    return to - from + 1 >= 2 && inAlbum(i, key) ? new int[]{from, to - from + 1} : null;
   }
 
   private boolean inAlbum(int i, String key) {
@@ -1154,7 +1188,7 @@ public class MesajActivity extends Activity {
   void sendAll(List<Uri> picked, List<Boolean> videos) {
     int photos = 0;
     for (boolean v : videos) if (!v) photos++;
-    batchAlbum = photos >= 4 ? "a" + Long.toString(System.currentTimeMillis(), 36) : null;
+    batchAlbum = photos >= 2 ? "a" + Long.toString(System.currentTimeMillis(), 36) : null;
     for (int i = 0; i < picked.size(); i++) if (!videos.get(i)) sendPicked(picked.get(i), false);
     boolean album = batchAlbum != null;
     batchAlbum = null;
@@ -1200,6 +1234,7 @@ public class MesajActivity extends Activity {
       }
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (v.onChip(e.getX(), e.getY())) pat(i);
+        else if (v.onQuote(e.getX(), e.getY())) Goruntule.photo(MesajActivity.this, v.shotPath);
         else if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
         else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
@@ -1382,7 +1417,7 @@ public class MesajActivity extends Activity {
     if (arama.fullScreen()) { arama.mini(true); return; }
     if (pairing != null && pairing.active()) { pairing.close(); return; }
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
-    if (overlay != null) close(); else super.onBackPressed();
+    if (overlay != null) dismiss(); else super.onBackPressed();
   }
 
   private float downX, downY;
@@ -1598,8 +1633,19 @@ public class MesajActivity extends Activity {
   boolean videoMode;
   int tab;
 
+  Runnable returnTo;
+
+  /** Tam ekran fotoğraftan çıkınca geldiği listeye döner. */
+  void dismiss() {
+    Runnable r = returnTo;
+    returnTo = null;
+    close();
+    if (r != null) r.run();
+  }
+
   void screen(int color) {
     close();
+    returnTo = null;
     shotReply = null;
     ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
     overlay = new FrameLayout(this);
@@ -2049,6 +2095,8 @@ public class MesajActivity extends Activity {
       text = m.optString("text");
       time = (m.has("edited") ? "düzenlendi · " : "") + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
       quote = m.optString("reply");
+      shotPath = quote.isEmpty() ? null : replyShot(m.optLong("rts"));
+      if (shotPath != null) shot = small(shotPath, px(130));
       String a = theirsOf(m), b = mineOf(m);
       emoji = a.equals(b) ? b : a + b;
       count = (a.isEmpty() ? 0 : 1) + (b.isEmpty() ? 0 : 1);
@@ -2069,17 +2117,33 @@ public class MesajActivity extends Activity {
       return !emoji.isEmpty() && x > chipBox.left - 6 * u && x < chipBox.right + 6 * u && y > chipBox.top - 8 * u && y < chipBox.bottom + 6 * u;
     }
 
+    Bitmap shot;
+    String shotPath;
     Bitmap[] tiles;
     List<String> albumPaths;
 
     void album(int from, int count) {
       albumPaths = new ArrayList<>();
       for (int i = from; i < from + count; i++) albumPaths.add(list.optJSONObject(i).optString("img"));
-      tiles = new Bitmap[4];
+      tiles = new Bitmap[Math.min(4, count)];
       BitmapFactory.Options o = new BitmapFactory.Options();
       o.inSampleSize = 4;
-      for (int i = 0; i < 4; i++) tiles[i] = BitmapFactory.decodeFile(albumPaths.get(i), o);
+      for (int i = 0; i < tiles.length; i++) tiles[i] = BitmapFactory.decodeFile(albumPaths.get(i), o);
       photo = null;
+    }
+
+    private void picture(Canvas c, Bitmap b, RectF dst, float radius) {
+      Path clip = new Path();
+      clip.addRoundRect(dst, radius, radius, Path.Direction.CW);
+      c.save(); c.clipPath(clip);
+      cover(c, b, dst);
+      c.restore();
+    }
+
+    /** Yanıtlanan resmin üstüne mi dokunuldu? */
+    boolean onQuote(float x, float y) {
+      if (shot == null) return false;
+      return photo != null ? x < 75 * u && y < 100 * u : layout != null && x < 140 * u && y < 150 * u;
     }
 
     private void cover(Canvas c, Bitmap b, RectF dst) {
@@ -2130,7 +2194,7 @@ public class MesajActivity extends Activity {
       if (msg.has("call")) { setMeasuredDimension(px(250), px(68) + extra()); return; }
       if (msg.has("lat")) { setMeasuredDimension(px(240), px(196) + extra()); return; }
       if (msg.has("file") && !msg.has("vid")) { setMeasuredDimension(px(252), px(78) + extra()); return; }
-      if (tiles != null) { setMeasuredDimension(px(252), px(270) + extra()); return; }
+      if (tiles != null) { setMeasuredDimension(px(252), px(tiles.length == 2 ? 148 : 270) + extra()); return; }
       if (sticker != null) { setMeasuredDimension(px(136), px(136) + extra()); return; }
       if (photo != null) {
         int w = px(240), h = w * photo.getHeight() / photo.getWidth();
@@ -2148,9 +2212,10 @@ public class MesajActivity extends Activity {
       float end = layout.getLineWidth(layout.getLineCount() - 1) + meta;
       boolean fits = end <= max;
       float w = Math.max(wide, fits ? end : meta);
-      if (!quote.isEmpty()) w = Math.max(w, Math.min(max, tp.measureText(quote) * 13.5f / 16.5f + 22 * u));
+      if (shot != null) w = Math.max(w, 140 * u);
+      else if (!quote.isEmpty()) w = Math.max(w, Math.min(max, tp.measureText(quote) * 13.5f / 16.5f + 22 * u));
       setMeasuredDimension((int) Math.ceil(w) + px(32),
-          layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(47)) + extra());
+          layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(shot != null ? 148 : 47)) + extra());
     }
 
     @Override protected void onDraw(Canvas c) {
@@ -2235,11 +2300,13 @@ public class MesajActivity extends Activity {
       } else if (tiles != null) {
         float size = (w - 11 * u) / 2;
         Path clip = new Path();
-        clip.addRoundRect(new RectF(4 * u, 4 * u, w - 4 * u, 4 * u + size * 2 + 3 * u), 17 * u, 17 * u, Path.Direction.CW);
+        float tall = tiles.length == 2 ? size : size * 2 + 3 * u;
+        clip.addRoundRect(new RectF(4 * u, 4 * u, w - 4 * u, 4 * u + tall), 17 * u, 17 * u, Path.Direction.CW);
         c.save(); c.clipPath(clip);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < tiles.length; i++) {
           float x = 4 * u + (i % 2) * (size + 3 * u), y = 4 * u + (i / 2) * (size + 3 * u);
           RectF dst = new RectF(x, y, x + size, y + size);
+          if (tiles.length == 3 && i == 2) dst.right = w - 4 * u; // üçüncü fotoğraf alt sırayı kaplar
           cover(c, tiles[i], dst);
           if (i == 3 && albumPaths.size() > 4) {
             p.setColor(0x99000000); c.drawRect(dst, p);
@@ -2269,12 +2336,24 @@ public class MesajActivity extends Activity {
           p.setTypeface(font(700)); p.setTextSize(11.5f * u);
           String tag = "↩ " + quote;
           p.setColor(0x99000000);
-          c.drawRoundRect(new RectF(11 * u, 11 * u, 23 * u + p.measureText(tag), 33 * u), 11 * u, 11 * u, p);
-          p.setColor(Color.WHITE); c.drawText(tag, 17 * u, 26 * u, p);
+          if (shot != null) { // yanıtlanan fotoğraf küçük kart olarak üstte
+            c.drawRoundRect(new RectF(9 * u, 9 * u, Math.max(73 * u, 21 * u + p.measureText(tag)), 101 * u), 14 * u, 14 * u, p);
+            picture(c, shot, new RectF(14 * u, 14 * u, 68 * u, 78 * u), 10 * u);
+            p.setColor(Color.WHITE); c.drawText(tag, 15 * u, 93 * u, p);
+          } else {
+            c.drawRoundRect(new RectF(11 * u, 11 * u, 23 * u + p.measureText(tag), 33 * u), 11 * u, 11 * u, p);
+            p.setColor(Color.WHITE); c.drawText(tag, 17 * u, 26 * u, p);
+          }
         }
       } else {
         float y = 10 * u;
-        if (!quote.isEmpty()) {
+        if (shot != null) {
+          p.setColor(0xE6FFFFFF); p.setTypeface(font(700)); p.setTextSize(11.5f * u);
+          c.drawText("↩ " + quote, 16 * u, y + 11 * u, p);
+          RectF dst = new RectF(16 * u, y + 19 * u, 136 * u, y + 139 * u);
+          picture(c, shot, dst, 14 * u);
+          y += 148 * u;
+        } else if (!quote.isEmpty()) {
           RectF box = new RectF(16 * u, y, w - 16 * u, y + 42 * u);
           Path clip = new Path();
           clip.addRoundRect(box, 10 * u, 10 * u, Path.Direction.CW);

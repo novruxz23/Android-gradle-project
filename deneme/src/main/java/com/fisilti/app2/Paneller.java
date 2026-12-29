@@ -149,7 +149,7 @@ final class Paneller {
     TextView head = ui.center(when, 12, Ui.alpha(ui.fg, .65f), ui.semi);
     box.addView(head, -1, px(34));
     String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : m.has("lat") ? "📍 Konum" : text;
-    row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.cancel(); a.reply = preview; a.quoteBar(own ? "Sen" : a.peerName(), preview); });
+    row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.cancel(); a.reply = preview; if (m.has("img") || m.has("stk")) a.replyTs = m.optLong("ts"); a.quoteBar(own ? "Sen" : a.peerName(), preview); });
     if (plain) row(box, "Kopyala", Ui.I_COPY, ui.fg, () -> {
       a.close();
       ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("mesaj", text));
@@ -166,7 +166,11 @@ final class Paneller {
       boolean[] sure = {false};
       label[0] = row(box, "Geri al", Ui.I_UNDO, 0xFFE5383B, () -> {
         if (!sure[0]) { sure[0] = true; label[0].setText("Emin misin? Tekrar dokun"); return; }
-        a.close(); a.cancel(); a.erase(index); a.render();
+        a.close(); a.cancel();
+        int[] run = a.albumRun(index); // albümün bütün fotoğrafları birlikte geri alınır
+        if (run == null) a.erase(index);
+        else for (int i = run[0] + run[1] - 1; i >= run[0]; i--) a.erase(i);
+        a.render();
       });
     }
     int x = clamp(left ? anchor : anchor - px(250), px(250));

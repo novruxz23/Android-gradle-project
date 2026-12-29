@@ -16,74 +16,128 @@ import org.json.JSONObject;
 final class Goruntule {
   private Goruntule() { }
 
-  /** Albüm sayfası: bütün fotoğraflar alt alta; dokununca tam ekran. */
+  /** Albüm: Instagram gibi üçlü ızgara; seçilen tam ekran açılır, kapatınca buraya döner. */
   static void album(MesajActivity a, List<String> paths) {
     Ui ui = a.ui;
     a.screen(Color.BLACK);
     FrameLayout page = (FrameLayout) a.overlay;
     page.setOnClickListener(null);
     ScrollView scroll = new ScrollView(a);
-    LinearLayout col = new LinearLayout(a);
-    col.setOrientation(LinearLayout.VERTICAL);
-    col.setPadding(0, ui.px(72), 0, ui.px(20));
-    BitmapFactory.Options o = new BitmapFactory.Options();
-    o.inSampleSize = 2;
+    GridLayout grid = new GridLayout(a);
+    grid.setColumnCount(3);
+    grid.setPadding(0, ui.px(72), 0, ui.px(20));
+    grid.setClipToPadding(false);
+    int gap = ui.px(2), cell = (a.root.getWidth() - gap * 2) / 3;
     for (int i = 0; i < paths.size(); i++) {
       String path = paths.get(i);
       ImageView v = new ImageView(a);
-      v.setImageBitmap(BitmapFactory.decodeFile(path, o));
-      v.setAdjustViewBounds(true);
-      v.setOnClickListener(x -> photo(a, path));
-      col.addView(v, Ui.lp(-1, -2, 0, 0, 0, ui.px(6)));
-      ui.enter(v, 0, 40, .9f, 350, Math.min(i, 6) * 60);
+      v.setImageBitmap(a.small(path, cell));
+      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      v.setBackgroundColor(0xFF222222);
+      Ui.press(v);
+      v.setOnClickListener(x -> photo(a, path, paths, () -> album(a, paths)));
+      GridLayout.LayoutParams g = new GridLayout.LayoutParams();
+      g.width = g.height = cell;
+      g.setMargins(0, 0, i % 3 == 2 ? 0 : gap, gap);
+      grid.addView(v, g);
+      ui.enter(v, 0, 24, .85f, 350, Math.min(i, 14) * 35);
     }
-    scroll.addView(col);
+    scroll.addView(grid);
     page.addView(scroll, -1, -1);
     TextView title = ui.center(paths.size() + " fotoğraf", 18, Color.WHITE, ui.bold);
-    page.addView(title, Ui.at(ui.px(70), ui.px(14), ui.px(250), ui.px(46)));
+    page.addView(title, new FrameLayout.LayoutParams(-1, ui.px(72), Gravity.TOP));
     TextView x = round(a, "✕");
     x.setOnClickListener(v -> a.close());
     page.addView(x, Ui.at(ui.px(14), ui.px(14), ui.px(46), ui.px(46)));
   }
 
-  /** Alttaki yanıt çubuğu: kamera, yazı, çıkartma, gönder. */
-  private static void replyBar(MesajActivity a, FrameLayout page, String preview) {
+  private static final String[] QUICK = {"❤️", "😂", "😮", "😍", "😢", "👏", "🔥"};
+
+  /** Alttaki yanıt alanı: hızlı emojiler, kamera, yazı, çıkartma, gönder. shown: ekrandaki resim. */
+  private static void replyBar(MesajActivity a, FrameLayout page, String preview, java.util.function.Supplier<String> shown) {
     Ui ui = a.ui;
+    java.util.function.LongSupplier ts = () -> {
+      String path = shown.get();
+      for (int i = a.list.length() - 1; i >= 0; i--) {
+        JSONObject m = a.list.optJSONObject(i);
+        if (path.equals(m.optString("img")) || path.equals(m.optString("vid"))) return m.optLong("ts");
+      }
+      return 0;
+    };
+    java.util.function.Consumer<String> answer = t -> {
+      try {
+        JSONObject m = new JSONObject().put("text", t).put("reply", preview).put("rts", ts.getAsLong());
+        a.returnTo = null;
+        a.close();
+        a.send(m);
+        a.say("Yanıt gönderildi");
+      } catch (org.json.JSONException e) { }
+    };
+
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(ui.px(12), ui.px(30), ui.px(12), ui.px(14));
+    col.setBackground(new android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0, 0xB3000000, 0xE6000000}));
+    col.setClickable(true);
+
+    LinearLayout faces = new LinearLayout(a);
+    for (int i = 0; i < QUICK.length; i++) {
+      String e = QUICK[i];
+      TextView t = ui.center(e, 28, Color.WHITE, ui.bold);
+      Ui.press(t);
+      t.setOnClickListener(v -> answer.accept(e));
+      faces.addView(t, new LinearLayout.LayoutParams(0, ui.px(46), 1));
+      ui.enter(t, 0, 26, .4f, 420, 120 + i * 40);
+    }
+    col.addView(faces, Ui.lp(-1, -2, 0, 0, 0, ui.px(10)));
+
     LinearLayout row = new LinearLayout(a);
     row.setGravity(Gravity.CENTER_VERTICAL);
     ImageView cam = ui.iconView(Ui.I_CAM, Color.WHITE, 22);
-    cam.setBackground(ui.pill(ui.accent, 99, 0));
+    cam.setBackground(ui.grad(99, Ui.mix(ui.accent, Color.WHITE, .3f), ui.accent));
     cam.setContentDescription("Kamerayla yanıtla");
-    cam.setOnClickListener(v -> { a.close(); a.camera(); a.shotReply = preview; });
+    Ui.press(cam);
+    cam.setOnClickListener(v -> { long at = ts.getAsLong(); a.returnTo = null; a.close(); a.camera(); a.shotReply = preview; a.shotTs = at; });
     EditText text = new EditText(a);
     text.setHint("Yanıtla…");
     text.setTextColor(Color.WHITE);
     text.setHintTextColor(0x99FFFFFF);
     text.setTextSize(0, 15.5f * ui.u);
     text.setSingleLine();
-    text.setBackground(ui.pill(0x55222222, 99, 0x66FFFFFF));
-    text.setPadding(ui.px(16), 0, ui.px(16), 0);
+    text.setBackground(ui.pill(0x33FFFFFF, 99, 0x80FFFFFF));
+    text.setPadding(ui.px(18), 0, ui.px(18), 0);
     text.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
     TextView sticker = round(a, "💟");
     sticker.setContentDescription("Çıkartmayla yanıtla");
-    sticker.setOnClickListener(v -> { a.close(); a.toggleStickers(); a.shotReply = preview; });
+    sticker.setOnClickListener(v -> { long at = ts.getAsLong(); a.returnTo = null; a.close(); a.toggleStickers(); a.shotReply = preview; a.shotTs = at; });
     TextView send = round(a, "➤");
     send.setContentDescription("Gönder");
+    send.setBackground(ui.grad(99, Ui.mix(ui.accent, Color.WHITE, .3f), ui.accent));
+    send.setVisibility(View.GONE);
     Runnable go = () -> {
       String t = text.getText().toString().trim();
-      if (t.isEmpty()) return;
-      try { a.close(); a.send(new JSONObject().put("text", t).put("reply", preview)); a.say("Yanıt gönderildi"); }
-      catch (org.json.JSONException e) { }
+      if (!t.isEmpty()) answer.accept(t);
     };
     send.setOnClickListener(v -> go.run());
     text.setOnEditorActionListener((v, id, e) -> { go.run(); return true; });
+    text.addTextChangedListener(new android.text.TextWatcher() {
+      public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
+      public void onTextChanged(CharSequence s, int x, int y, int z) { }
+      public void afterTextChanged(android.text.Editable s) {
+        boolean typed = !s.toString().trim().isEmpty();
+        if (typed == (send.getVisibility() == View.VISIBLE)) return;
+        send.setVisibility(typed ? View.VISIBLE : View.GONE);
+        sticker.setVisibility(typed ? View.GONE : View.VISIBLE);
+        if (typed) ui.enter(send, 0, 0, .3f, 300, 0);
+      }
+    });
     row.addView(cam, Ui.lp(ui.px(46), ui.px(46), 0, 0, ui.px(8), 0));
     row.addView(text, new LinearLayout.LayoutParams(0, ui.px(46), 1));
     row.addView(sticker, Ui.lp(ui.px(46), ui.px(46), ui.px(8), 0, 0, 0));
     row.addView(send, Ui.lp(ui.px(46), ui.px(46), ui.px(8), 0, 0, 0));
-    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-    l.setMargins(ui.px(12), 0, ui.px(12), ui.px(14));
-    page.addView(row, l);
+    col.addView(row, -1, -2);
+    page.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
   }
 
   /** Fotoğraf: iki parmakla / çift dokunuşla büyüt, yana kaydırınca diğeri, aşağı kaydırınca kapat. */
@@ -94,23 +148,31 @@ final class Goruntule {
       if (m.has("img") && !m.has("vid")) all.add(m.optString("img"));
     }
     if (!all.contains(path)) { all.clear(); all.add(path); }
+    photo(a, path, all, null);
+  }
+
+  private static void photo(MesajActivity a, String path, List<String> all, Runnable back) {
     Ui ui = a.ui;
     a.screen(Color.BLACK);
+    a.returnTo = back;
     FrameLayout page = (FrameLayout) a.overlay;
     page.setOnClickListener(null);
     Zoom view = new Zoom(a, all, all.indexOf(path));
     page.addView(view, -1, -1);
     if (!view.show()) { a.say("Fotoğraf açılamadı"); a.close(); return; }
     TextView x = round(a, "✕");
-    x.setOnClickListener(v -> a.close());
+    x.setOnClickListener(v -> a.dismiss());
     page.addView(x, Ui.at(ui.px(14), ui.px(14), ui.px(46), ui.px(46)));
+    TextView count = ui.center(view.count(), 15, Color.WHITE, ui.bold);
+    page.addView(count, new FrameLayout.LayoutParams(-1, ui.px(74), Gravity.TOP));
+    view.moved = () -> count.setText(view.count());
     TextView save = round(a, "⬇");
     save.setContentDescription("Kaydet");
     save.setOnClickListener(v -> save(a, view.path()));
     FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(ui.px(46), ui.px(46), Gravity.TOP | Gravity.RIGHT);
     l.topMargin = l.rightMargin = ui.px(14);
     page.addView(save, l);
-    replyBar(a, page, "📷 Fotoğraf");
+    replyBar(a, page, "📷 Fotoğraf", view::path);
     ui.enter(view, 0, 0, .8f, 300, 0);
   }
 
@@ -190,6 +252,8 @@ final class Goruntule {
     }
 
     String path() { return all.get(at); }
+    String count() { return all.size() > 1 ? at + 1 + " / " + all.size() : ""; }
+    Runnable moved;
 
     boolean show() {
       BitmapFactory.Options o = new BitmapFactory.Options();
@@ -220,13 +284,14 @@ final class Goruntule {
       pinch.onTouchEvent(e);
       touch.onTouchEvent(e);
       if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-        if (Math.abs(drag) > getHeight() * .14f) a.close();
+        if (Math.abs(drag) > getHeight() * .14f) a.dismiss();
         else if (Math.abs(side) > getWidth() * .2f) {
           int next = at + (side < 0 ? 1 : -1);
           if (next >= 0 && next < all.size()) {
             float from = side < 0 ? getWidth() : -getWidth();
             at = next;
             show();
+            if (moved != null) moved.run();
             setTranslationX(from);
             animate().translationX(0).setStartDelay(0).setDuration(250).start();
           }
@@ -262,7 +327,7 @@ final class Goruntule {
     bar.setMax(1000);
     bar.getProgressDrawable().setTint(ui.accent);
     FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-1, ui.px(8), Gravity.BOTTOM);
-    bl.setMargins(ui.px(18), 0, ui.px(18), ui.px(76));
+    bl.setMargins(ui.px(18), 0, ui.px(18), ui.px(150));
     page.addView(bar, bl);
     TextView x = round(a, "✕");
     x.setOnClickListener(v -> a.close());
@@ -312,6 +377,6 @@ final class Goruntule {
     };
     page.setOnClickListener(toggle);
     playIcon.setOnClickListener(toggle);
-    replyBar(a, page, "🎥 Video");
+    replyBar(a, page, "🎥 Video", () -> path);
   }
 }
