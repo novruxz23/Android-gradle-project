@@ -516,43 +516,82 @@ final class Paneller {
   /* ---- çerçeveler ---- */
   void frames() {
     LinearLayout col = sheet();
-    title(col, "Çerçeveler", "Profil fotoğrafının etrafına bir çerçeve seç.");
+    title(col, "Çerçeveler", null);
+    SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
+    Bitmap me = a.round();
+    android.graphics.drawable.Drawable empty = ui.pill(Ui.mix(ui.surf, ui.accent, .3f), 99, 0);
+
+    // sahne: bulanık sohbet üstünde büyük fotoğraf
+    FrameLayout stage = new FrameLayout(a);
+    stage.setClipToOutline(true);
+    LinearLayout chat = new LinearLayout(a);
+    chat.setOrientation(LinearLayout.VERTICAL);
+    chat.setAlpha(.45f);
+    chat.setPadding(px(18), px(12), px(18), px(12));
+    String[] lines = {"Seni çok seviyorum 💕", "Ben daha çok 🥹", "Özledim seni", "Bebeğimmm 🎀"};
+    for (int i = 0; i < lines.length; i++) {
+      TextView bubble = ui.label(lines[i], 13.5f, Color.WHITE, ui.semi);
+      bubble.setBackground(ui.pill(ui.accent, 18, 0));
+      bubble.setPadding(px(13), px(8), px(13), px(8));
+      LinearLayout.LayoutParams l = Ui.lp(-2, -2, 0, px(5), 0, px(5));
+      l.gravity = i % 2 == 1 ? Gravity.END : Gravity.START;
+      chat.addView(bubble, l);
+    }
+    stage.addView(chat, -1, -1);
+    FrameLayout big = new FrameLayout(a);
+    stage.addView(big, new FrameLayout.LayoutParams(-1, px(190), Gravity.TOP));
+    TextView who = ui.center(sp.getString("name", ""), 17, ui.fg, ui.black);
+    who.setShadowLayer(8, 0, 0, ui.surf);
+    FrameLayout.LayoutParams wl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    wl.bottomMargin = px(10);
+    stage.addView(who, wl);
+    col.addView(stage, Ui.lp(-1, px(215), 0, px(10), 0, px(10)));
+
     GridLayout grid = new GridLayout(a);
     grid.setColumnCount(3);
-    int current = a.getSharedPreferences("mesaj", 0).getInt("frame", 0);
-    Bitmap me = a.round();
-    for (int k = 0; k < 9; k++) {
-      int n = k;
-      FrameLayout f = new FrameLayout(a);
-      GradientDrawable g = ui.pill(soft(.3f), 24, 0);
-      if (n == current) g.setStroke(px(3), ui.accent);
-      f.setBackground(g);
-      ImageView face = new ImageView(a);
-      if (me != null) face.setImageBitmap(me);
-      else face.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .3f), 99, 0));
-      FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(px(62), px(62), Gravity.CENTER);
-      f.addView(face, fl);
-      if (n > 0) {
-        ImageView ring = new ImageView(a);
-        ring.setImageResource(a.getResources().getIdentifier("m_f" + n, "drawable", a.getPackageName()));
-        f.addView(ring, new FrameLayout.LayoutParams(px(82), px(82), Gravity.CENTER));
+    int cell = (a.root.getWidth() - px(36)) / 3 - px(8);
+    View[] tiles = new View[Cerceve.NAMES.length];
+    java.util.function.IntConsumer show = n -> {
+      int[] bg = {0, 0, 0xFFFFF1C2, 0xFFE6D6FF, 0xFFFFE3EC, 0, 0, 0, 0, 0xFFD6EFFF, 0xFFFFDCC7, 0xFFE6D6FF, 0, 0xFFD6EFFF, 0xFFFFF1C2, 0, 0xFFE6D6FF};
+      stage.setBackground(ui.pill(bg[n] == 0 || ui.dark ? soft(.45f) : bg[n], 26, 0));
+      big.removeAllViews();
+      FrameLayout face = Cerceve.around(a, me, empty, px(104), n);
+      big.addView(face, new FrameLayout.LayoutParams(Cerceve.side(px(104)), Cerceve.side(px(104)), Gravity.CENTER));
+      ui.enter(face, 0, 0, .7f, 450, 0);
+      for (int i = 0; i < tiles.length; i++) {
+        GradientDrawable g = ui.pill(soft(i == n ? .9f : .55f), 20, 0);
+        g.setStroke(px(i == n ? 3 : 1), i == n ? ui.accent : Color.WHITE);
+        tiles[i].setBackground(g);
       }
-      Ui.press(f);
-      f.setOnClickListener(v -> {
-        a.getSharedPreferences("mesaj", 0).edit().putInt("frame", n).apply();
+    };
+    for (int k = 0; k < Cerceve.NAMES.length; k++) {
+      int n = k;
+      LinearLayout tile = new LinearLayout(a);
+      tile.setOrientation(LinearLayout.VERTICAL);
+      tile.setGravity(Gravity.CENTER_HORIZONTAL);
+      tile.addView(Cerceve.around(a, me, empty, px(48), n), Cerceve.side(px(48)), Cerceve.side(px(48)));
+      tile.addView(ui.center(Cerceve.NAMES[n], 11.5f, ui.fg, ui.bold), -1, -2);
+      tile.setPadding(0, px(4), 0, px(8));
+      tiles[n] = tile;
+      Ui.press(tile);
+      tile.setOnClickListener(v -> {
+        sp.edit().putInt("frame", n).apply();
         a.publishProfile();
         a.header();
-        a.close();
-        a.say(n == 0 ? "Çerçeve kaldırıldı" : "Çerçeve seçildi");
+        show.accept(n);
       });
       GridLayout.LayoutParams l = new GridLayout.LayoutParams();
-      l.width = px(108); l.height = px(102);
-      l.setMargins(px(5), px(5), px(5), px(5));
-      grid.addView(f, l);
-      ui.enter(f, 0, 24, .5f, 420, k * 40);
+      l.width = cell;
+      l.height = -2;
+      l.setMargins(px(4), px(4), px(4), px(4));
+      grid.addView(tile, l);
+      ui.enter(tile, 0, 24, .7f, 420, Math.min(k, 9) * 40);
     }
-    col.addView(grid, Ui.lp(-2, -2, 0, px(14), 0, 0));
-    col.addView(link("Kapat", a::close), -1, -2);
+    show.accept(Math.max(0, Math.min(Cerceve.NAMES.length - 1, sp.getInt("frame", 0))));
+    col.addView(grid, -2, -2);
+    TextView ok = ui.primary("Tamam");
+    ok.setOnClickListener(v -> a.close());
+    col.addView(ok, Ui.lp(-1, px(56), 0, px(10), 0, 0));
   }
 
   /* ---- tepki emojileri (web'deki ekran) ---- */

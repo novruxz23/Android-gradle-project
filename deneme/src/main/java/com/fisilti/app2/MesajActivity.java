@@ -105,9 +105,10 @@ public class MesajActivity extends Activity {
     at(head, tap(this::videoAsk), px(304), px(12), px(40), px(40));
     at(head, tap(this::more), px(347), px(12), px(40), px(40));
     pfp = new ImageView(this);
-    ring = new ImageView(this);
+    ring = new Cerceve(this);
     at(head, pfp, px(15), px(10), px(40), px(40));
-    at(head, ring, px(9), px(4), px(52), px(52));
+    at(head, ring, px(35) - Cerceve.side(px(40)) / 2, px(30) - Cerceve.side(px(40)) / 2, Cerceve.side(px(40)), Cerceve.side(px(40)));
+    head.setClipChildren(false);
     nameView = label("", 16.5f, Color.WHITE, ui.bold);
     nameView.setSingleLine(true);
     nameView.setEllipsize(TextUtils.TruncateAt.END);
@@ -204,7 +205,7 @@ public class MesajActivity extends Activity {
     recBar.setVisibility(View.GONE);
     kutu = new KayitKutusu(this);
     recBar.addView(kutu, -1, -1);
-    col.addView(recBar, -1, px(176));
+    col.addView(recBar, -1, px(80));
     // mesajlar alt kenara bağlı kalsın: klavye açılıp kapanırken liste de çubukla birlikte kayar
     scroll.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
       int shrunk = (ob - ot) - (b2 - t);
@@ -365,8 +366,7 @@ public class MesajActivity extends Activity {
     int frame = p == null ? 0 : p.optInt("frame");
     if (frame != shownFrame) {
       shownFrame = frame;
-      if (frame < 1 || frame > 8) ring.setImageDrawable(null);
-      else ring.setImageResource(getResources().getIdentifier("m_f" + frame, "drawable", getPackageName()));
+      ring.set(frame);
     }
   }
 
@@ -1417,6 +1417,7 @@ public class MesajActivity extends Activity {
     if (arama.fullScreen()) { arama.mini(true); return; }
     if (pairing != null && pairing.active()) { pairing.close(); return; }
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
+    if (overlay != null && gallery != null && overlay == gallery.view && gallery.geriTusu()) return;
     if (overlay != null) dismiss(); else super.onBackPressed();
   }
 
@@ -1473,7 +1474,7 @@ public class MesajActivity extends Activity {
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (result != RESULT_OK || data == null && code != 3) return;
     if (code == 7) { close(); backgroundPhoto(data.getData()); return; }
-    if (code == 8) { gallery(); gallery.add(data); return; }
+    if (code == 8) { if (gallery == null || gallery.view == null || overlay != gallery.view) gallery(); gallery.add(data); return; }
     if (code == 9) { arama.shareResult(data); return; }
     if (code == 10) {
       List<Uri> picked = new ArrayList<>();
@@ -1666,10 +1667,12 @@ public class MesajActivity extends Activity {
     arama.front();
   }
 
-  void gallery() {
+  void gallery() { gallery(false); }
+
+  void gallery(boolean soft) {
     close();
     if (gallery == null) gallery = new Galeri(this);
-    page(gallery.open());
+    page(gallery.open(soft));
   }
 
   void alarm() {
@@ -1889,7 +1892,8 @@ public class MesajActivity extends Activity {
     t.setAlpha(on ? 1f : .75f);
   }
 
-  ImageView pfp, ring;
+  ImageView pfp;
+  Cerceve ring;
 
   Bitmap round() { return round(new File(getFilesDir(), "avatar.jpg")); }
 

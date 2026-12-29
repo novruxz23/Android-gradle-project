@@ -19,36 +19,47 @@ final class Goruntule {
   /** Albüm: Instagram gibi üçlü ızgara; seçilen tam ekran açılır, kapatınca buraya döner. */
   static void album(MesajActivity a, List<String> paths) {
     Ui ui = a.ui;
-    a.screen(Color.BLACK);
+    a.screen(Gul.ZEMIN);
     FrameLayout page = (FrameLayout) a.overlay;
     page.setOnClickListener(null);
+    Gul.Yagmur rain = new Gul.Yagmur(a);
     ScrollView scroll = new ScrollView(a);
+    scroll.setVerticalScrollBarEnabled(false);
     GridLayout grid = new GridLayout(a);
     grid.setColumnCount(3);
-    grid.setPadding(0, ui.px(72), 0, ui.px(20));
+    int gap = ui.px(6), side = ui.px(10), cell = (a.root.getWidth() - side * 2 - gap * 2) / 3;
+    grid.setPadding(side, ui.px(80), side, ui.px(30));
     grid.setClipToPadding(false);
-    int gap = ui.px(2), cell = (a.root.getWidth() - gap * 2) / 3;
     for (int i = 0; i < paths.size(); i++) {
       String path = paths.get(i);
+      FrameLayout f = new FrameLayout(a);
+      f.setBackground(ui.pill(0x66FFFFFF, 16, 0));
+      f.setClipToOutline(true);
+      f.setElevation(ui.px(5));
       ImageView v = new ImageView(a);
       v.setImageBitmap(a.small(path, cell));
       v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      v.setBackgroundColor(0xFF222222);
-      Ui.press(v);
-      v.setOnClickListener(x -> photo(a, path, paths, () -> album(a, paths)));
+      f.addView(v, -1, -1);
+      View edge = new View(a);
+      edge.setBackground(ui.pill(0, 16, Color.WHITE));
+      f.addView(edge, -1, -1);
+      Ui.press(f);
+      f.setOnClickListener(x -> photo(a, path, paths, () -> album(a, paths)));
       GridLayout.LayoutParams g = new GridLayout.LayoutParams();
       g.width = g.height = cell;
       g.setMargins(0, 0, i % 3 == 2 ? 0 : gap, gap);
-      grid.addView(v, g);
-      ui.enter(v, 0, 24, .85f, 350, Math.min(i, 14) * 35);
+      grid.addView(f, g);
+      ui.enter(f, 0, 22, .6f, 500, 80 + Math.min(i, 14) * 55);
     }
     scroll.addView(grid);
     page.addView(scroll, -1, -1);
-    TextView title = ui.center(paths.size() + " fotoğraf", 18, Color.WHITE, ui.bold);
-    page.addView(title, new FrameLayout.LayoutParams(-1, ui.px(72), Gravity.TOP));
-    TextView x = round(a, "✕");
-    x.setOnClickListener(v -> a.close());
-    page.addView(x, Ui.at(ui.px(14), ui.px(14), ui.px(46), ui.px(46)));
+    TextView title = ui.center(paths.size() + " fotoğraf ♡", 21, Gul.PEMBE, ui.black);
+    title.setBackgroundColor(0xEBFBBFDA);
+    page.addView(title, new FrameLayout.LayoutParams(-1, ui.px(70), Gravity.TOP));
+    page.addView(rain, -1, -1);
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(ui.px(48), ui.px(44));
+    l.setMargins(ui.px(10), ui.px(12), 0, 0);
+    page.addView(Gul.geri(a, a::close), l);
   }
 
   private static final String[] QUICK = {"❤️", "😂", "😮", "😍", "😢", "👏", "🔥"};

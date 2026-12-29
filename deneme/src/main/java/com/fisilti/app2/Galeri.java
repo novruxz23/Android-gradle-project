@@ -24,11 +24,8 @@ final class Galeri {
   private final Ui ui;
   FrameLayout view;
   private GridView grid;
-  private LinearLayout albumList;
-  private ScrollView albumScroll;
-  private TextView heading, count, tabPhotos, tabAlbums, back;
   private boolean showAlbums;
-  private String album = "all";
+  private String album; // null: ana sayfa ya da albüm listesi
   private final List<JSONObject> shown = new ArrayList<>();
   private final android.util.LruCache<String, Bitmap> cache = new android.util.LruCache<>(150);
 
@@ -53,127 +50,236 @@ final class Galeri {
     return d == null || d.optString("name").isEmpty() ? fallback : d.optString("name");
   }
 
-  FrameLayout open() {
+  private FrameLayout body;
+  private Gul.Yagmur rain;
+  private LinearLayout nav;
+  private View pill;
+
+  /** soft: yaprak kalpten gelince alttan kaymak yerine yumuşakça belirir. */
+  FrameLayout open(boolean soft) {
+    showAlbums = false;
+    album = null;
     view = new FrameLayout(a);
     view.setClickable(true);
-    view.setBackground(ui.grad(0, ui.soft(.2f), Ui.mix(ui.surf, ui.accent, .2f)));
-    LinearLayout col = new LinearLayout(a);
-    col.setOrientation(LinearLayout.VERTICAL);
-    LinearLayout head = new LinearLayout(a);
-    head.setGravity(Gravity.CENTER_VERTICAL);
-    head.setPadding(px(10), px(12), px(14), px(8));
-    back = ui.center("‹", 30, ui.accent, ui.black);
-    back.setOnClickListener(v -> back());
-    head.addView(back, px(40), px(44));
-    LinearLayout names = new LinearLayout(a);
-    names.setOrientation(LinearLayout.VERTICAL);
-    heading = ui.label("", 24, ui.fg, ui.black);
-    count = ui.label("", 12.5f, Ui.alpha(ui.fg, .65f), ui.semi);
-    names.addView(heading);
-    names.addView(count, Ui.lp(-2, -2, 0, px(3), 0, 0));
-    head.addView(names, Ui.lp(0, -2, px(4), 0, 0, 0));
-    ((LinearLayout.LayoutParams) names.getLayoutParams()).weight = 1;
-    ImageView add = ui.iconView(Ui.I_PLUS, Color.WHITE, 22);
-    add.setBackground(ui.pill(ui.accent, 99, 0));
-    add.setElevation(px(4));
+    view.setBackgroundColor(Gul.ZEMIN);
+    body = new FrameLayout(a);
+    view.addView(body, -1, -1);
+    rain = new Gul.Yagmur(a);
+
+    nav = new LinearLayout(a) {
+      @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        movePill(false);
+      }
+    };
+    FrameLayout bar = new FrameLayout(a);
+    bar.setBackground(ui.pill(0xB3FFD7EB, 30, 0xCCFFFFFF));
+    pill = new View(a);
+    pill.setBackground(ui.pill(0xD9FFF0F8, 26, Color.WHITE));
+    bar.addView(pill, new FrameLayout.LayoutParams(1, px(52)));
+    String[] icons = {Ui.I_GALLERY, Ui.I_HEART}, names = {"Galeri", "Albümler"};
+    for (int i = 0; i < 2; i++) {
+      boolean albums = i == 1;
+      LinearLayout b = new LinearLayout(a);
+      b.setOrientation(LinearLayout.VERTICAL);
+      b.setGravity(Gravity.CENTER);
+      b.addView(ui.iconView(icons[i], Gul.YAZI, 22), px(24), px(24));
+      b.addView(ui.center(names[i], 12.5f, Gul.YAZI, ui.bold), -2, -2);
+      b.setOnClickListener(v -> {
+        if (showAlbums == albums) return;
+        rain.burst(v.getX() + nav.getLeft() + bar.getLeft() + v.getWidth() / 2f, view.getHeight() - px(50), 9);
+        showAlbums = albums;
+        album = null;
+        movePill(true);
+        paint(true, albums ? 1 : -1);
+      });
+      nav.addView(b, new LinearLayout.LayoutParams(0, px(52), 1));
+    }
+    bar.addView(nav, -1, px(52));
+    bar.setPadding(px(6), px(5), px(6), px(5));
+    FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    nl.setMargins(px(22), 0, px(22), px(8));
+    view.addView(bar, nl);
+    view.addView(rain, -1, -1);
+    FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(px(48), px(44));
+    xl.setMargins(px(10), px(10), 0, 0);
+    view.addView(Gul.geri(a, this::back), xl);
+    ImageView add = ui.iconView(Ui.I_PLUS, 0xFFD0307F, 22);
+    add.setBackground(ui.pill(0xF2FFEBF5, 99, Color.WHITE));
     add.setContentDescription("Fotoğraf ekle");
     Ui.press(add);
     add.setOnClickListener(v -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
         .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 8));
-    head.addView(add, px(44), px(44));
-    col.addView(head, -1, -2);
-
-    FrameLayout body = new FrameLayout(a);
-    grid = new GridView(a);
-    grid.setNumColumns(3);
-    grid.setHorizontalSpacing(px(3));
-    grid.setVerticalSpacing(px(3));
-    grid.setPadding(px(3), 0, px(3), 0);
-    grid.setAdapter(adapter);
-    grid.setOnItemClickListener((p, v, i, id) -> show(shown.get(i)));
-    body.addView(grid, -1, -1);
-    albumScroll = new ScrollView(a);
-    albumList = new LinearLayout(a);
-    albumList.setOrientation(LinearLayout.VERTICAL);
-    albumList.setPadding(px(12), 0, px(12), px(12));
-    albumScroll.addView(albumList);
-    body.addView(albumScroll, -1, -1);
-    col.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
-
-    LinearLayout tabs = new LinearLayout(a);
-    tabs.setPadding(px(20), px(8), px(20), px(14));
-    tabPhotos = ui.center("Galeri", 15, ui.fg, ui.black);
-    tabAlbums = ui.center("Albümler", 15, ui.fg, ui.black);
-    tabPhotos.setOnClickListener(v -> { showAlbums = false; album = "all"; paint(true); });
-    tabAlbums.setOnClickListener(v -> { showAlbums = true; paint(true); });
-    tabs.addView(tabPhotos, new LinearLayout.LayoutParams(0, px(46), 1));
-    tabs.addView(tabAlbums, new LinearLayout.LayoutParams(0, px(46), 1));
-    col.addView(tabs, -1, -2);
-    view.addView(col, -1, -1);
-    paint(true);
+    FrameLayout.LayoutParams al = new FrameLayout.LayoutParams(px(42), px(42), Gravity.RIGHT);
+    al.setMargins(0, px(11), px(12), 0);
+    view.addView(add, al);
+    paint(true, 0);
+    view.setAlpha(0);
     Ui.ready(view, () -> {
-      view.setTranslationY(view.getHeight());
-      view.animate().translationY(0).setDuration(450).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
+      if (soft) {
+        view.setScaleX(1.04f); view.setScaleY(1.04f);
+        view.animate().alpha(1).scaleX(1).scaleY(1).setDuration(900).start();
+      } else {
+        view.setAlpha(1);
+        view.setTranslationY(view.getHeight());
+        view.animate().translationY(0).setDuration(520).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
+      }
     });
     return view;
   }
 
-  private void back() {
-    if (!showAlbums && !album.equals("all")) { showAlbums = true; album = "all"; paint(true); }
-    else a.close();
+  private void movePill(boolean animate) {
+    int half = nav.getWidth() / 2;
+    if (half <= 0) return;
+    if (pill.getLayoutParams().width != half) {
+      pill.getLayoutParams().width = half;
+      pill.post(pill::requestLayout);
+    }
+    float x = showAlbums ? half : 0;
+    if (animate) pill.animate().translationX(x).setDuration(550).setInterpolator(Ui.spring()).start();
+    else pill.setTranslationX(x);
   }
 
-  void refresh() { if (view != null && view.getParent() != null) paint(false); }
+  private View viewer;
 
-  private void paint(boolean animate) {
-    boolean lists = showAlbums;
-    String name = "Galeri";
-    for (String[] x : ALBUMS) if (x[0].equals(album) && !album.equals("all")) name = albumName(x[0], x[1]);
-    heading.setText(lists ? "Albümler" : name);
-    for (TextView t : new TextView[]{tabPhotos, tabAlbums}) {
-      boolean on = (t == tabAlbums) == lists;
-      t.setBackground(on ? ui.pill(ui.accent, 99, 0) : null);
-      t.setTextColor(on ? Color.WHITE : ui.fg);
+  /** Telefonun geri tuşu: önce fotoğrafı, sonra albümü kapatır. */
+  boolean geriTusu() {
+    if (viewer != null && viewer.getParent() == view) { view.removeView(viewer); return true; }
+    if (album == null) return false;
+    back();
+    return true;
+  }
+
+  private void back() {
+    if (album == null) { a.close(); return; }
+    album = null;
+    paint(true, -1);
+  }
+
+  void refresh() { if (view != null && view.getParent() != null) paint(false, 0); }
+
+  /** dir: 0 ilk açılış ya da yenileme, 1 sağdan, -1 soldan kayarak gelir. */
+  private void paint(boolean animate, int dir) {
+    View old = body.getChildCount() > 0 ? body.getChildAt(body.getChildCount() - 1) : null;
+    int scrolled = !animate && old instanceof GridView ? ((GridView) old).getFirstVisiblePosition() : 0;
+    View next;
+    if (album != null) next = grid(animate);
+    else if (showAlbums) next = albums(animate);
+    else next = home(animate && dir == 0);
+    nav.setVisibility(album == null ? View.VISIBLE : View.GONE);
+    ((View) nav.getParent()).setVisibility(album == null ? View.VISIBLE : View.GONE);
+    body.addView(next, -1, -1);
+    if (scrolled > 0) ((GridView) next).setSelection(scrolled);
+    if (old == null) return;
+    if (dir == 0) { body.removeView(old); return; }
+    int w = view.getWidth();
+    next.setTranslationX(dir * w);
+    next.animate().translationX(0).setDuration(460).start();
+    old.animate().translationX(-dir * w).setDuration(460).withEndAction(() -> body.removeView(old)).start();
+  }
+
+  private View home(boolean entrance) {
+    GulEv ev = new GulEv(a, rain, entrance, i -> {
+      if (album != null || showAlbums) return;
+      album = ALBUMS[i][0];
+      paint(true, 1);
+    });
+    for (int i = 0; i < ALBUMS.length; i++) {
+      List<JSONObject> in = photos(ALBUMS[i][0]);
+      ev.names[i] = albumName(ALBUMS[i][0], ALBUMS[i][1]);
+      ev.counts[i] = in.size();
+      ev.covers[i] = in.isEmpty() ? null : thumb(in.get(0));
     }
-    grid.setVisibility(lists ? View.GONE : View.VISIBLE);
-    albumScroll.setVisibility(lists ? View.VISIBLE : View.GONE);
+    return ev;
+  }
+
+  private String name(String id) {
+    for (String[] x : ALBUMS) if (x[0].equals(id)) return albumName(x[0], x[1]);
+    return "Galeri";
+  }
+
+  private View grid(boolean animate) {
+    FrameLayout page = new FrameLayout(a);
+    page.setBackgroundColor(Gul.ZEMIN);
+    page.setClickable(true);
     shown.clear();
     shown.addAll(photos(album));
-    count.setText(lists ? "Ortak albümleriniz" : shown.size() + " öğe · ikiniz de görürsünüz");
-    adapter.notifyDataSetChanged();
-    if (lists) albums(animate);
-    if (animate) ui.enter(lists ? albumScroll : grid, 0, 30, .97f, 320, 0);
+    grid = new GridView(a);
+    grid.setNumColumns(3);
+    grid.setHorizontalSpacing(px(6));
+    grid.setVerticalSpacing(px(6));
+    grid.setPadding(px(10), px(72), px(10), px(30));
+    grid.setClipToPadding(false);
+    grid.setVerticalScrollBarEnabled(false);
+    grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
+    grid.setAdapter(adapter);
+    grid.setOnItemClickListener((p, v, i, id) -> show(shown.get(i)));
+    if (animate) {
+      android.view.animation.AnimationSet pop = new android.view.animation.AnimationSet(false);
+      pop.addAnimation(new android.view.animation.ScaleAnimation(.6f, 1, .6f, 1, 1, .5f, 1, .5f));
+      pop.addAnimation(new android.view.animation.AlphaAnimation(0, 1));
+      pop.setDuration(500);
+      pop.setInterpolator(Ui.spring());
+      grid.setLayoutAnimation(new android.view.animation.LayoutAnimationController(pop, .07f));
+    }
+    page.addView(grid, -1, -1);
+    heading(page, name(album) + " ♡");
+    if (shown.isEmpty()) page.addView(ui.center("Henüz bir şey yok\n＋ ile ekleyebilirsin", 15, 0xFFA93B83, ui.bold), -1, -1);
+    return page;
   }
 
-  private void albums(boolean animate) {
-    albumList.removeAllViews();
-    LinearLayout row = null;
-    int w = (a.root.getWidth() - px(40)) / 2;
+  private void heading(FrameLayout page, String text) {
+    TextView t = ui.center(text, 20, Gul.PEMBE, ui.black);
+    t.setBackgroundColor(0xEBFBBFDA);
+    t.setPadding(px(62), 0, px(62), 0);
+    t.setSingleLine();
+    t.setEllipsize(TextUtils.TruncateAt.END);
+    page.addView(t, new FrameLayout.LayoutParams(-1, px(64), Gravity.TOP));
+  }
+
+  private View albums(boolean animate) {
+    FrameLayout page = new FrameLayout(a);
+    page.setBackgroundColor(Gul.ZEMIN);
+    page.setClickable(true);
+    ScrollView sc = new ScrollView(a);
+    sc.setVerticalScrollBarEnabled(false);
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setPadding(px(18), px(72), px(18), px(96));
     for (int i = 0; i < ALBUMS.length; i++) {
       String id = ALBUMS[i][0], name = albumName(id, ALBUMS[i][1]);
-      if (i % 2 == 0) { row = new LinearLayout(a); albumList.addView(row); }
       List<JSONObject> in = photos(id);
-      LinearLayout cell = new LinearLayout(a);
-      cell.setOrientation(LinearLayout.VERTICAL);
-      FrameLayout cover = new FrameLayout(a);
-      cover.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .18f), 22, 0));
-      cover.setClipToOutline(true);
+      LinearLayout card = new LinearLayout(a);
+      card.setGravity(Gravity.CENTER_VERTICAL);
+      card.setPadding(px(12), px(12), px(14), px(12));
+      card.setBackground(ui.pill(0x9EFFEBF5, 20, 0xB3FFFFFF));
+      ImageView cover = new ImageView(a);
       Bitmap b = in.isEmpty() ? null : thumb(in.get(0));
-      if (b != null) {
-        ImageView v = new ImageView(a);
-        v.setImageBitmap(b);
-        v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.addView(v, -1, -1);
-      } else cover.addView(ui.center(id.equals("fav") ? "💗" : id.equals("vid") ? "🎬" : "🖼️", 34, Color.BLACK, ui.bold), -1, -1);
-      cell.addView(cover, w, w);
-      cell.addView(ui.label(name, 14.5f, ui.fg, ui.bold), Ui.lp(-2, -2, px(4), px(8), 0, 0));
-      cell.addView(ui.label(String.valueOf(in.size()), 12, Ui.alpha(ui.fg, .6f), ui.medium), Ui.lp(-2, -2, px(4), px(4), 0, px(12)));
-      Ui.press(cell);
-      cell.setOnClickListener(v -> { album = id; showAlbums = false; paint(true); });
-      if (!id.equals("all") && !id.equals("fav")) cell.setOnLongClickListener(v -> { rename(id, name); return true; });
-      row.addView(cell, Ui.lp(w, -2, px(4), 0, px(4), 0));
-      if (animate) ui.enter(cell, 0, 20, .85f, 420, i * 50);
+      if (b != null) { cover.setImageBitmap(b); cover.setScaleType(ImageView.ScaleType.CENTER_CROP); }
+      else {
+        cover.setImageDrawable(ui.icon(id.equals("fav") ? Ui.I_HEART : Ui.I_GALLERY, 0xFFE0428E, 26));
+        cover.setScaleType(ImageView.ScaleType.CENTER);
+      }
+      cover.setBackground(ui.pill(0xCCFFD0E6, 16, Color.WHITE));
+      cover.setClipToOutline(true);
+      card.addView(cover, px(60), px(60));
+      LinearLayout texts = new LinearLayout(a);
+      texts.setOrientation(LinearLayout.VERTICAL);
+      texts.addView(ui.label(name, 16, Gul.YAZI, ui.bold));
+      texts.addView(ui.label(in.size() + " öğe", 13, Ui.alpha(Gul.YAZI, .7f), ui.medium));
+      card.addView(texts, Ui.lp(0, -2, px(14), 0, 0, 0));
+      ((LinearLayout.LayoutParams) texts.getLayoutParams()).weight = 1;
+      card.addView(ui.label("›", 22, 0xFFE0428E, ui.bold));
+      Ui.press(card);
+      card.setOnClickListener(v -> { album = id; paint(true, 1); });
+      if (!id.equals("all") && !id.equals("fav")) card.setOnLongClickListener(v -> { rename(id, name); return true; });
+      col.addView(card, Ui.lp(-1, -2, 0, 0, 0, px(11)));
+      if (animate) ui.enter(card, -40, 0, .92f, 600, 80 + i * 90);
     }
+    sc.addView(col);
+    page.addView(sc, -1, -1);
+    heading(page, "Albümler ♡");
+    return page;
   }
 
   private void rename(String id, String old) {
@@ -185,7 +291,7 @@ final class Galeri {
       if (name.isEmpty()) return;
       try { a.sync.write("gal/a_" + id, new JSONObject().put("id", id).put("name", name).put("cover", "").put("u", System.currentTimeMillis())); }
       catch (JSONException x) { }
-      paint(false);
+      paint(false, 0);
     }).show();
   }
 
@@ -206,7 +312,7 @@ final class Galeri {
     public Object getItem(int i) { return shown.get(i); }
     public long getItemId(int i) { return i; }
     public View getView(int i, View old, ViewGroup parent) {
-      int cell = (a.root.getWidth() - px(12)) / 3;
+      int cell = (a.root.getWidth() - px(32)) / 3;
       TextView badge;
       ImageView image;
       FrameLayout f = (FrameLayout) old;
@@ -215,13 +321,17 @@ final class Galeri {
         f.setLayoutParams(new AbsListView.LayoutParams(cell, cell));
         image = new ImageView(a);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackgroundColor(Ui.mix(ui.surf, ui.accent, .18f));
+        image.setBackground(ui.pill(0x66FFFFFF, 16, 0));
+        image.setClipToOutline(true);
         f.addView(image, -1, -1);
         badge = ui.label("", 15, Color.WHITE, ui.bold);
         badge.setShadowLayer(4, 0, 1, 0xAA000000);
         FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM);
         l.setMargins(px(6), 0, 0, px(6));
         f.addView(badge, l);
+        View edge = new View(a);
+        edge.setBackground(ui.pill(0, 16, 0xCCFFFFFF));
+        f.addView(edge, -1, -1);
       } else {
         image = (ImageView) f.getChildAt(0);
         badge = (TextView) f.getChildAt(1);
@@ -268,7 +378,7 @@ final class Galeri {
             d.put("fav", fav);
             t.setText(fav ? "💗 Favori" : "🤍 Favori");
           } catch (JSONException x) { }
-          paint(false);
+          paint(false, 0);
         } else if (n == 2) {
           if (file == null) { a.say("Henüz indirilmedi"); return; }
           try {
@@ -279,7 +389,7 @@ final class Galeri {
             .setPositiveButton("Sil", (x, w) -> {
               try { change(d, new JSONObject().put("id", d.optString("id")).put("del", true)); } catch (JSONException e) { }
               view.removeView(page);
-              paint(false);
+              paint(false, 0);
             }).show();
       });
       bar.addView(t, Ui.lp(0, px(42), px(4), 0, px(4), 0));
@@ -289,6 +399,7 @@ final class Galeri {
     l.setMargins(px(10), 0, px(10), px(18));
     page.addView(bar, l);
     view.addView(page, -1, -1);
+    viewer = page;
     ui.enter(page, 0, 0, .85f, 300, 0);
   }
 
@@ -302,7 +413,7 @@ final class Galeri {
     if (data.getClipData() != null)
       for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
     else if (data.getData() != null) uris.add(data.getData());
-    String target = album;
+    String target = album == null ? "all" : album;
     a.say("Ekleniyor…");
     a.pool.execute(() -> {
       int ok = 0;
