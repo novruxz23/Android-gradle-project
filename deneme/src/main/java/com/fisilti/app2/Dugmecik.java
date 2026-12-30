@@ -25,7 +25,10 @@ final class Dugmecik extends View {
   }
 
   /** Zıplayarak gelir, küçülerek gider; uçak uçarken gitmeyi bekler. */
-  void show(boolean want) {
+  void show(boolean want) { show(want, null); }
+
+  /** gone: düğme tamamen kaybolunca çalışır (yeniden yazılırsa çalışmaz). */
+  void show(boolean want, Runnable gone) {
     if (want == on) return;
     on = want;
     animate().cancel();
@@ -34,9 +37,9 @@ final class Dugmecik extends View {
       setScaleX(0); setScaleY(0); setRotation(send ? 0 : 90);
       animate().scaleX(1).scaleY(1).rotation(0).setStartDelay(send ? 0 : 90).setDuration(620).setInterpolator(Ui.spring()).start();
     } else {
-      long wait = Math.max(0, 420 - (SystemClock.uptimeMillis() - flown));
-      animate().scaleX(0).scaleY(0).rotation(send ? 0 : -60).setStartDelay(wait).setDuration(220)
-          .withEndAction(() -> { if (!on) setVisibility(INVISIBLE); }).start();
+      long wait = Math.max(0, 230 - (SystemClock.uptimeMillis() - flown)); // uçak çıksın
+      animate().scaleX(0).scaleY(0).rotation(send ? 0 : -60).setStartDelay(wait).setDuration(160)
+          .withEndAction(() -> { if (on) return; setVisibility(INVISIBLE); if (gone != null) gone.run(); }).start();
     }
     invalidate();
   }

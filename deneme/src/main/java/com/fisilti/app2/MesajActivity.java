@@ -132,6 +132,7 @@ public class MesajActivity extends Activity {
     scroll.addView(feed);
     scroll.setVerticalFadingEdgeEnabled(true); // mesajlar çubukların kenarında düz çizgiyle kesilmesin
     scroll.setFadingEdgeLength(px(20));
+    if (Build.VERSION.SDK_INT >= 31) new Bulanik(scroll, u);
     col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
     rbar = new LinearLayout(this);
@@ -175,20 +176,22 @@ public class MesajActivity extends Activity {
       public void afterTextChanged(Editable s) {
         typing(s.length() > 0);
         boolean typing = s.toString().trim().length() > 0;
-        boolean was = marks.getVisibility() != View.VISIBLE;
-        button.show(typing);
-        marks.animate().cancel();
-        marks.setVisibility(typing ? View.INVISIBLE : View.VISIBLE);
-        photoHit.setVisibility(typing ? View.GONE : View.VISIBLE);
-        for (View i : icons) {
-          i.animate().cancel();
-          i.setVisibility(typing ? View.GONE : View.VISIBLE);
-          i.setAlpha(1); i.setScaleX(1); i.setScaleY(1);
-        }
-        if (was && !typing) { // silince simgeler yumuşakça geri gelir
-          marks.setAlpha(0); marks.animate().alpha(1).setDuration(220).start();
-          for (View i : icons) if (i instanceof Arti) { i.setScaleX(0); i.setScaleY(0); i.animate().scaleX(1).scaleY(1).setDuration(260).start(); }
-        }
+        if (typing) { // eski simgeler anında kalkar
+          button.show(true);
+          marks.animate().cancel();
+          marks.setVisibility(View.INVISIBLE);
+          photoHit.setVisibility(View.GONE);
+          for (View i : icons) { i.animate().cancel(); i.setVisibility(View.GONE); }
+        } else button.show(false, () -> { // gönder düğmesi gittikten SONRA geri gelirler
+          marks.setAlpha(0);
+          marks.setVisibility(View.VISIBLE);
+          marks.animate().alpha(1).setDuration(200).start();
+          photoHit.setVisibility(View.VISIBLE);
+          for (View i : icons) {
+            i.setVisibility(View.VISIBLE);
+            if (i instanceof Arti) { i.setScaleX(0); i.setScaleY(0); i.animate().scaleX(1).scaleY(1).setDuration(240).start(); }
+          }
+        });
         input.getLayoutParams().width = px(typing ? 245 : 169);
         input.requestLayout();
       }

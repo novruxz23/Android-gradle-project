@@ -102,6 +102,18 @@ final class Paneller {
     ImageView copy = new ImageView(a);
     copy.setImageBitmap(shot);
     a.overlay.addView(copy, Ui.at(at[0] - base[0], top, bubble.getWidth(), h));
+    float travel = at[1] - base[1] - top; // balon şu an durduğu yerden yeni yerine süzülür
+    bubble.animate().alpha(0).setStartDelay(110).setDuration(50).start(); // kopya görünür olunca gizlenir
+    copy.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+      public void onViewAttachedToWindow(View v) {}
+      public void onViewDetachedFromWindow(View v) { bubble.animate().cancel(); bubble.animate().setStartDelay(0); bubble.setAlpha(1); }
+    });
+    if (Math.abs(travel) > px(14)) glide(copy, travel, 1, 0);
+    else { // yerinde duruyorsa küçük bir zıplama
+      copy.setTranslationY(travel);
+      copy.animate().translationY(-px(12)).scaleX(1.05f).scaleY(1.05f).setDuration(150)
+          .withEndAction(() -> copy.animate().translationY(0).scaleX(1).scaleY(1).setDuration(420).setInterpolator(Ui.spring()).start()).start();
+    }
 
     boolean left = !own;
     int anchor = left ? at[0] - base[0] : at[0] - base[0] + bubble.getWidth(); // çubuk ve menü balonun hizasında
@@ -122,7 +134,7 @@ final class Paneller {
     int barWidth = px(352);
     FrameLayout.LayoutParams spot = Ui.at(clamp(left ? anchor : anchor - barWidth, barWidth), top - px(60), barWidth, -2);
     a.overlay.addView(rx, spot);
-    ui.enter(rx, 0, 12, .97f, 220, 0);
+    glide(rx, travel + px(26), .85f, 40);
     plus.setOnClickListener(v -> { // çubuk büyük ızgaraya döner
       rx.removeAllViews();
       rx.setBackground(bar(22));
@@ -172,8 +184,18 @@ final class Paneller {
     a.overlay.addView(box, Ui.at(x, top + h + px(8), px(250), -2));
     box.setPivotX(own ? px(250) : 0);
     box.setPivotY(0);
-    ui.enter(box, 0, 12, .97f, 250, 0);
+    glide(box, travel + px(34), .9f, 90);
     a.blur(true);
+  }
+
+  /** Aşağıdan yukarı yumuşakça süzülüp hafifçe yerine oturur. */
+  private void glide(View v, float dy, float scale, long delay) {
+    v.setTranslationY(dy);
+    v.setScaleX(scale);
+    v.setScaleY(scale);
+    if (scale < 1) v.setAlpha(0);
+    Ui.ready(v, () -> v.animate().translationY(0).scaleX(1).scaleY(1).alpha(1).setStartDelay(delay).setDuration(520)
+        .setInterpolator(new android.view.animation.PathInterpolator(.22f, 1.16f, .36f, 1)).start());
   }
 
   private TextView row(LinearLayout box, String name, String icon, int color, Runnable r) {

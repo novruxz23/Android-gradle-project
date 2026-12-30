@@ -64,7 +64,6 @@ final class AlarmSayfa {
     view = new FrameLayout(a);
     view.setBackground(ui.grad(0, Ui.mix(ui.surf, ui.accent, .3f), Ui.mix(ui.surf, ui.accent, .5f)));
     view.setClickable(true);
-    view.addView(new Hearts(a, ui, 10), -1, -1);
     ScrollView sc = new ScrollView(a);
     sc.setVerticalScrollBarEnabled(false);
     LinearLayout col = new LinearLayout(a);
@@ -75,6 +74,7 @@ final class AlarmSayfa {
     sky.setClipToOutline(true);
     sky.setBackground(ui.pill(0xFF3B2168, 38, 0));
     gok = new Gok(a);
+    gok.picked = m -> { hw.set(m / 60, false); mw.set(m % 60, false); };
     sky.addView(gok, -1, -1);
     TextView head = ui.label("Alarm ⏰", 22, Color.WHITE, ui.black);
     head.setShadowLayer(8, 0, 2, 0x4D000000);
@@ -128,7 +128,7 @@ final class AlarmSayfa {
     wheels.addView(band, bl);
     LinearLayout wr = row();
     hw = new Wheel(24, v -> { hour = v; sky(); });
-    mw = new Wheel(60, v -> minute = v);
+    mw = new Wheel(60, v -> { minute = v; sky(); });
     wr.addView(hw, px(96), px(180));
     wr.addView(ui.label(":", 34, ui.accent, ui.black), Ui.lp(-2, -2, px(10), 0, px(10), 0));
     wr.addView(mw, px(96), px(180));
@@ -246,7 +246,7 @@ final class AlarmSayfa {
     }
   };
 
-  private void sky() { gok.hour(hour); }
+  private void sky() { gok.time(hour + minute / 60f); }
 
   private static String icon(int h) { return h >= 5 && h < 11 ? "🌅" : h >= 11 && h < 17 ? "☀️" : h >= 17 && h < 21 ? "🌇" : "🌙"; }
 
