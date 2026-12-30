@@ -26,8 +26,39 @@ final class Secici {
         .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 10);
   }
 
+  private java.util.function.Consumer<List<Uri>> done; // null: sohbete gönder
+  private FrameLayout host, layer;
+
   void open() {
     a.screen(0x61000000);
+    show((FrameLayout) a.overlay, true);
+  }
+
+  /** Ortak albüme ekleme: galeri sayfasının üstünde açılır. */
+  void into(FrameLayout host, java.util.function.Consumer<List<Uri>> done) {
+    this.host = host;
+    this.done = done;
+    layer = new FrameLayout(a);
+    layer.setBackgroundColor(0x61000000);
+    layer.setOnClickListener(v -> close());
+    host.addView(layer, -1, -1);
+    show(layer, true);
+  }
+
+  boolean opened() { return layer != null && layer.getParent() != null; }
+
+  void close() {
+    if (done == null) a.close();
+    else host.removeView(layer);
+  }
+
+  private void again() {
+    if (done == null) { a.pick(); return; }
+    layer.removeAllViews();
+    show(layer, false);
+  }
+
+  private void show(FrameLayout parent, boolean animate) {
     List<Uri> all = new ArrayList<>();
     Set<String> favs = new HashSet<>(a.getSharedPreferences("mesaj", 0).getStringSet("fav", new HashSet<>()));
     if (a.tab == 2) for (String f : favs) all.add(Uri.parse(f));
@@ -49,22 +80,22 @@ final class Secici {
     sheet.setBackground(bg);
 
     FrameLayout head = new FrameLayout(a);
-    head.addView(ui.center("Galeri", 19, ui.fg, ui.black), -1, -1);
+    head.addView(ui.center(done == null ? "Galeri" : "Albüme ekle", 19, ui.fg, ui.black), -1, -1);
     TextView x = ui.center("✕", 18, ui.fg, ui.bold);
-    x.setOnClickListener(v -> a.close());
+    x.setOnClickListener(v -> close());
     head.addView(x, new FrameLayout.LayoutParams(px(52), -1, Gravity.LEFT));
     TextView find = ui.center(a.search.isEmpty() ? "🔍" : "🔍✕", 17, ui.fg, ui.bold);
     find.setOnClickListener(v -> {
       if (a.search.isEmpty()) a.ask("Galeride ara", q -> { a.search = q; a.pick(); });
       else { a.search = ""; a.pick(); }
     });
-    head.addView(find, new FrameLayout.LayoutParams(px(56), -1, Gravity.RIGHT));
+    if (done == null) head.addView(find, new FrameLayout.LayoutParams(px(56), -1, Gravity.RIGHT));
     sheet.addView(head, -1, px(56));
 
     LinearLayout tabs = new LinearLayout(a);
     tabs.setPadding(px(10), 0, px(10), px(10));
     String[] names = {"📷 Tümü", "▶ Videolar", "★ Favoriler", "📁 Diğer"};
-    for (int i = 0; i < names.length; i++) {
+    for (int i = 0; i < (done == null ? 4 : 3); i++) {
       int n = i;
       boolean on = i == a.tab;
       TextView t = ui.center(names[i], 13, on ? Color.WHITE : ui.fg, ui.bold);
@@ -72,7 +103,7 @@ final class Secici {
       t.setOnClickListener(v -> {
         if (n == 3) { a.close(); system(a); return; }
         a.tab = n;
-        a.pick();
+        again();
       });
       Ui.press(t);
       tabs.addView(t, Ui.lp(0, px(36), px(3), 0, px(3), 0));
@@ -80,7 +111,8 @@ final class Secici {
     }
     sheet.addView(tabs, -1, -2);
 
-    TextView send = ui.primary("Gönder");
+    String verb = done == null ? "Gönder" : "Ekle";
+    TextView send = ui.primary(verb);
     int cell = (a.root.getWidth() - px(4)) / 3;
     FrameLayout middle = new FrameLayout(a);
     GridView grid = new GridView(a);
@@ -124,7 +156,7 @@ final class Secici {
       Uri uri = all.get(i);
       if (!chosen.remove(uri)) chosen.add(uri);
       ((BaseAdapter) grid.getAdapter()).notifyDataSetChanged();
-      send.setText(chosen.isEmpty() ? "Gönder" : "Gönder (" + chosen.size() + ")");
+      send.setText(chosen.isEmpty() ? verb : verb + " (" + chosen.size() + ")");
     });
     grid.setOnItemLongClickListener((p, v, i, id) -> {
       String key = all.get(i).toString();
@@ -135,18 +167,24 @@ final class Secici {
       return true;
     });
     middle.addView(grid, -1, -1);
-    if (all.isEmpty()) middle.addView(ui.center(a.tab == 2 ? "Favori yok. Fotoğrafa uzun bas." : "Burada bir şey yok.\n\"📁 Diğer\"den seçebilirsin.",
+    if (all.isEmpty()) middle.addView(ui.center(a.tab == 2 ? "Favori yok. Fotoğrafa uzun bas." : "Burada bir şey yok.",
         14, ui.fg, ui.semi), -1, -1);
     sheet.addView(middle, new LinearLayout.LayoutParams(-1, 0, 1));
     send.setOnClickListener(v -> {
       if (chosen.isEmpty()) { a.say("Önce fotoğraf seç"); return; }
-      a.close();
+      close();
+      if (done != null) { done.accept(new java.util.ArrayList<>(chosen)); return; }
       List<Boolean> videos = new java.util.ArrayList<>();
       for (Uri uri : chosen) videos.add(uri.toString().contains("/video/"));
       a.sendAll(new java.util.ArrayList<>(chosen), videos);
     });
     sheet.addView(send, Ui.lp(-1, px(54), px(16), px(10), px(16), px(16)));
-    a.overlay.addView(sheet, new FrameLayout.LayoutParams(-1, a.tall * 7 / 8, Gravity.BOTTOM));
-    a.slide((FrameLayout) a.overlay, a.tall);
+    Surukle pull = new Surukle(a, grid, px(100), this::close);
+    pull.addView(sheet, -1, -1);
+    parent.addView(pull, new FrameLayout.LayoutParams(-1, a.tall * 7 / 8, Gravity.BOTTOM));
+    if (animate) Ui.ready(pull, () -> {
+      sheet.setTranslationY(sheet.getHeight());
+      sheet.animate().translationY(0).setDuration(420).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
+    });
   }
 }

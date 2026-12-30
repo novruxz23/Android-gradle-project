@@ -23,7 +23,10 @@ final class AlarmSayfa {
   private boolean fromPeer;
   private Wheel hw, mw;
   private EditText note;
-  private TextView go, hint, listTitle, now, date, next, orb;
+  private TextView go, hint, listTitle, now, date, next;
+  private Gok gok;
+  private boolean stagger = true;
+  private String minuteShown = "";
   private final TextView[] dayViews = new TextView[7], segs = new TextView[2];
   private View thumb;
   private LinearLayout list;
@@ -70,10 +73,9 @@ final class AlarmSayfa {
 
     sky = new FrameLayout(a);
     sky.setClipToOutline(true);
-    orb = ui.label("🌅", 46, Color.WHITE, ui.bold);
-    sky.addView(orb, Ui.at(px(286), px(18), -2, -2));
-    android.animation.ObjectAnimator bob = android.animation.ObjectAnimator.ofFloat(orb, "translationY", 0, px(9), 0);
-    bob.setDuration(4000); bob.setRepeatCount(-1); bob.start();
+    sky.setBackground(ui.pill(0xFF3B2168, 38, 0));
+    gok = new Gok(a);
+    sky.addView(gok, -1, -1);
     TextView head = ui.label("Alarm ⏰", 22, Color.WHITE, ui.black);
     head.setShadowLayer(8, 0, 2, 0x4D000000);
     sky.addView(head, Ui.at(px(20), px(18), -2, -2));
@@ -104,8 +106,7 @@ final class AlarmSayfa {
       segs[i].setOnClickListener(v -> {
         if (toPeer == (n == 1)) return;
         toPeer = n == 1;
-        clear(); paint(); list();
-        ui.enter(list, toPeer ? 60 : -60, 0, 1, 400, 0);
+        clear(); paint(); stagger = true; list();
       });
       both.addView(segs[i], new LinearLayout.LayoutParams(0, -1, 1));
     }
@@ -140,6 +141,7 @@ final class AlarmSayfa {
       int m = qm[i];
       TextView t = chip(qn[i]);
       t.setOnClickListener(v -> {
+        ui.enter(t, 0, 0, .7f, 450, 0);
         Calendar c = Calendar.getInstance();
         c.setTimeInMillis(System.currentTimeMillis() + m * 60000L + 59999);
         days = 0; paint();
@@ -152,7 +154,10 @@ final class AlarmSayfa {
     for (int i = 0; i < 7; i++) {
       int n = i;
       dayViews[i] = ui.center(DAYS[i], 11.5f, ui.fg, ui.bold);
-      dayViews[i].setOnClickListener(v -> { days ^= 1 << n; paint(); });
+      dayViews[i].setOnClickListener(v -> {
+        days ^= 1 << n; paint();
+        v.animate().rotationBy(360).setDuration(420).start();
+      });
       dr.addView(dayViews[i], Ui.lp(px(43), px(43), px(2.5f), 0, px(2.5f), 0));
     }
     form.addView(dr, Ui.lp(-1, -2, 0, px(14), 0, 0));
@@ -164,7 +169,11 @@ final class AlarmSayfa {
     for (int i = 0; i < 4; i++) {
       String s = notes[i];
       TextView t = chip(s);
-      t.setOnClickListener(v -> note.setText(s));
+      t.setOnClickListener(v -> {
+        note.setText(s);
+        ui.enter(t, 0, 0, .7f, 450, 0);
+        ui.enter(note, 0, 0, .93f, 400, 0);
+      });
       (i < 3 ? r1 : r2).addView(t, Ui.lp(-2, -2, px(3), 0, px(3), 0));
     }
     form.addView(r1, Ui.lp(-1, -2, 0, px(12), 0, 0));
@@ -172,6 +181,10 @@ final class AlarmSayfa {
     go = ui.primary("");
     go.setOnClickListener(v -> save());
     form.addView(go, Ui.lp(-1, px(62), 0, px(16), 0, 0));
+    android.animation.ObjectAnimator breathe = android.animation.ObjectAnimator.ofPropertyValuesHolder(go,
+        android.animation.PropertyValuesHolder.ofFloat("scaleX", 1, 1.035f, 1),
+        android.animation.PropertyValuesHolder.ofFloat("scaleY", 1, 1.07f, 1));
+    breathe.setDuration(1700); breathe.setRepeatCount(-1); breathe.start();
     col.addView(form, -1, -2);
 
     LinearLayout mine = card();
@@ -207,7 +220,12 @@ final class AlarmSayfa {
     public void run() {
       if (view.getParent() == null && now.getText().length() > 0) return;
       Date d = new Date();
-      now.setText(new SimpleDateFormat("HH:mm", Locale.US).format(d));
+      String clock = new SimpleDateFormat("HH:mm", Locale.US).format(d);
+      now.setText(clock);
+      if (!clock.equals(minuteShown)) { // dakika değişince zıplar
+        if (!minuteShown.isEmpty()) ui.enter(now, 0, -24, .85f, 600, 0);
+        minuteShown = clock;
+      }
       date.setText(new SimpleDateFormat("d MMMM EEEE", new Locale("tr")).format(d));
       long best = Long.MAX_VALUE;
       JSONArray l = Alarm.liste(a);
@@ -224,13 +242,7 @@ final class AlarmSayfa {
     }
   };
 
-  private void sky() {
-    int[] c = hour >= 5 && hour < 11 ? new int[]{0xFFFFB3C8, 0xFFFFC99A, 0xFFFFE7B3}
-        : hour >= 11 && hour < 17 ? new int[]{0xFF6FC3FF, 0xFFB7A6FF, 0xFFFFC1DD}
-        : hour >= 17 && hour < 21 ? new int[]{0xFF6A4BB5, 0xFFE0609C, 0xFFFFAB7A} : new int[]{0xFF140F3D, 0xFF3B2168, 0xFF8A3B7F};
-    sky.setBackground(ui.grad(38, c));
-    orb.setText(icon(hour));
-  }
+  private void sky() { gok.hour(hour); }
 
   private static String icon(int h) { return h >= 5 && h < 11 ? "🌅" : h >= 11 && h < 17 ? "☀️" : h >= 17 && h < 21 ? "🌇" : "🌙"; }
 
@@ -281,8 +293,11 @@ final class AlarmSayfa {
       TextView e = ui.center(toPeer ? "Ona henüz alarm kurmadın. Bir tane gönder 💌" : "Henüz alarm yok. Yukarıdan bir tane kur 🧸", 14, Ui.alpha(ui.fg, .7f), ui.semi);
       e.setPadding(px(8), px(18), px(8), px(14));
       list.addView(e);
+      ui.enter(e, 0, 30, .8f, 600, 100);
+      stagger = false;
       return;
     }
+    int order = 0;
     for (JSONObject o : l) {
       LinearLayout r = new LinearLayout(a);
       r.setGravity(Gravity.CENTER_VERTICAL);
@@ -324,7 +339,9 @@ final class AlarmSayfa {
       }).start());
       r.addView(del, Ui.lp(px(34), px(34), px(8), 0, 0, 0));
       list.addView(r, Ui.lp(-1, -2, 0, px(10), 0, 0));
+      if (stagger && order < 8) ui.enter(r, toPeer ? 90 : -90, 0, .9f, 560, 80 + order++ * 80);
     }
+    stagger = false;
   }
 
   private void command(String tip, String key, int s, int d, int g, String et) {
@@ -341,8 +358,7 @@ final class AlarmSayfa {
     if (toPeer) {
       if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); return; }
       command("kur", "r" + Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().substring(0, 5), hour, minute, days, et);
-      burst("💌", 1);
-      a.say("Gönderildi 💗");
+      ring(true, "Sevgiline gönderildi 💌");
     } else {
       if (Build.VERSION.SDK_INT >= 33) a.allowed("android.permission.POST_NOTIFICATIONS", 7);
       try {
@@ -350,11 +366,10 @@ final class AlarmSayfa {
         if (!rid.isEmpty()) o.put("rid", rid).put("sev", fromPeer);
         Alarm.kaydet(a, o);
       } catch (JSONException e) { }
-      burst("⏰", 18);
-      a.say("Alarm kuruldu");
+      ring(false, "Alarm kuruldu 💗");
       permissions();
     }
-    clear(); paint(); list();
+    clear(); paint(); stagger = true; list();
   }
 
   private void permissions() {
@@ -366,19 +381,12 @@ final class AlarmSayfa {
     } catch (Exception e) { }
   }
 
-  private void burst(String s, int n) {
-    String[] set = {s, "💗", "✨", "💕", "🎀", "⭐"};
-    int[] at = new int[2], root = new int[2];
-    go.getLocationInWindow(at); view.getLocationInWindow(root);
-    for (int i = 0; i < n; i++) {
-      TextView t = ui.label(n == 1 ? s : set[i % 6], n == 1 ? 52 : 24, ui.accent, ui.bold);
-      view.addView(t, Ui.at(at[0] - root[0] + go.getWidth() / 2 - px(20), at[1] - root[1], -2, -2));
-      double ang = i / (double) n * 6.283;
-      float r = px(70 + (float) Math.random() * 110);
-      t.animate().translationX(n == 1 ? px(180) : (float) Math.cos(ang) * r).translationY(n == 1 ? -px(520) : (float) Math.sin(ang) * r - px(40))
-          .rotation((float) Math.random() * 90 - 45).scaleX(n == 1 ? .3f : 1.5f).scaleY(n == 1 ? .3f : 1.5f).alpha(0)
-          .setDuration(n == 1 ? 1200 : 1100).withEndAction(() -> view.removeView(t)).start();
-    }
+  private void ring(boolean send, String line) {
+    android.view.inputmethod.InputMethodManager keys = a.getSystemService(android.view.inputmethod.InputMethodManager.class);
+    keys.hideSoftInputFromWindow(note.getWindowToken(), 0);
+    Calar c = new Calar(a, hour, minute, send, line);
+    c.setElevation(px(20));
+    view.addView(c, -1, -1);
   }
 
   private interface Picked { void on(int v); }

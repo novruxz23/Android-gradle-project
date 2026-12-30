@@ -118,7 +118,9 @@ final class MuzikKutusu {
     int width = Math.min(px(270), a.root.getWidth() - px(24));
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.RIGHT);
     lp.setMargins(px(12), px(70), px(12), px(80));
-    a.overlay.addView(box, lp);
+    Surukle pull = new Surukle(a, sc, px(56), a::close);
+    pull.addView(box, -1, -2);
+    a.overlay.addView(pull, lp);
     box.setAlpha(0);
     Ui.ready(box, () -> {
       box.setPivotX(box.getWidth() - px(26));

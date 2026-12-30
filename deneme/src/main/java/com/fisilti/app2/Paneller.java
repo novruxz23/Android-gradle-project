@@ -306,7 +306,9 @@ final class Paneller {
     sc.addView(col);
     FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
     l.topMargin = px(70);
-    a.overlay.addView(sc, l);
+    Surukle pull = new Surukle(a, sc, px(44), a::dismiss);
+    pull.addView(sc, -1, -2);
+    a.overlay.addView(pull, l);
     a.blur(true);
     if (animate) Ui.ready(sc, () -> {
       sc.setTranslationY(sc.getHeight());

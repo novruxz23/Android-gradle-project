@@ -143,8 +143,11 @@ public class MesajActivity extends Activity {
     col.addView(rbar, rl);
     bar = new FrameLayout(this);
     View skin = new View(this);
-    skin.setBackground(new Cubuk(Cubuk.ALT, MINE[tema], SURF[tema]));
+    skin.setBackground(new Cubuk(Cubuk.YAZARKEN, MINE[tema], SURF[tema]));
     bar.addView(skin, -1, -1);
+    View marks = new View(this);
+    marks.setBackground(new Cubuk(Cubuk.ALT, MINE[tema], SURF[tema]));
+    bar.addView(marks, -1, -1);
     input = new EditText(this);
     input.setBackground(null);
     input.setPadding(0, 0, 0, 0);
@@ -158,11 +161,9 @@ public class MesajActivity extends Activity {
     input.setImeOptions(4);
     input.setOnEditorActionListener((v, a, e) -> { send(); return true; });
     place(bar, input, 72, 20, 169, 33);
-    View button = new View(this);
-    button.setContentDescription("Gönder");
-    button.setOnClickListener(v -> send());
-    place(bar, button, 323, 23, 54, 31);
-    button.setVisibility(View.GONE);
+    Dugmecik button = new Dugmecik(this, true);
+    button.setOnClickListener(v -> { button.fly(); send(); });
+    place(bar, button, 318, 4, 68, 68);
     photoHit = new View(this);
     photoHit.setContentDescription("Fotoğraf");
     photoHit.setOnClickListener(v -> pick());
@@ -173,21 +174,26 @@ public class MesajActivity extends Activity {
       public void afterTextChanged(Editable s) {
         typing(s.length() > 0);
         boolean typing = s.toString().trim().length() > 0;
-        skin.setBackground(new Cubuk(typing ? Cubuk.YAZARKEN : Cubuk.ALT, MINE[tema], SURF[tema]));
-        button.setVisibility(typing ? View.VISIBLE : View.GONE);
+        marks.animate().alpha(typing ? 0 : 1).translationX(typing ? px(26) : 0).setDuration(typing ? 160 : 300).start();
+        button.show(typing);
         photoHit.setVisibility(typing ? View.GONE : View.VISIBLE);
-        for (View i : icons) i.setVisibility(typing ? View.GONE : View.VISIBLE);
+        for (View i : icons) {
+          if (!(i instanceof Arti)) { i.setVisibility(typing ? View.GONE : View.VISIBLE); continue; }
+          if (!typing) i.setVisibility(View.VISIBLE);
+          i.animate().alpha(typing ? 0 : 1).scaleX(typing ? 0 : 1).scaleY(typing ? 0 : 1).setDuration(200)
+              .withEndAction(() -> { if (input.length() > 0) i.setVisibility(View.GONE); }).start();
+        }
         input.getLayoutParams().width = px(typing ? 245 : 169);
         input.requestLayout();
       }
     });
-    View gift = tap(this::gifts);
-    gift.setVisibility(View.GONE);
-    place(bar, gift, 20, 19, 34, 34);
+    Dugmecik gift = new Dugmecik(this, false);
+    gift.setOnClickListener(v -> gifts());
+    place(bar, gift, 8, 9, 58, 58);
     input.addTextChangedListener(new TextWatcher() {
       public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
       public void onTextChanged(CharSequence s, int a, int c, int d) {}
-      public void afterTextChanged(Editable s) { gift.setVisibility(s.toString().trim().isEmpty() ? View.GONE : View.VISIBLE); }
+      public void afterTextChanged(Editable s) { gift.show(!s.toString().trim().isEmpty()); }
     });
     icon(20, "Kamera", this::camera);
     icon(237, "Sesli mesaj", this::record);
@@ -532,6 +538,7 @@ public class MesajActivity extends Activity {
     for (int x : r) any |= x == PackageManager.PERMISSION_GRANTED;
     if (code == 2 && r.length > 0) { if (any) pick(); else Secici.system(this); }
     if (code == 3 && any) camera();
+    if (code == 8 && gallery != null && overlay != null && overlay == gallery.view) gallery.allowed(any);
     if (code == 4 && any) location(liveAsked);
     if (code == 7 && sync != null && getSharedPreferences("mesaj", 0).getString("oda", null) != null) {
       Bildirim.baslat(this);
@@ -1508,7 +1515,6 @@ public class MesajActivity extends Activity {
   @Override protected void onActivityResult(int code, int result, Intent data) {
     if (result != RESULT_OK || data == null && code != 3) return;
     if (code == 7) { close(); backgroundPhoto(data.getData()); return; }
-    if (code == 8) { if (gallery == null || gallery.view == null || overlay != gallery.view) gallery(); gallery.add(data); return; }
     if (code == 9) { arama.shareResult(data); return; }
     if (code == 10) {
       List<Uri> picked = new ArrayList<>();
@@ -1639,6 +1645,18 @@ public class MesajActivity extends Activity {
   }
 
   final ExecutorService pool = Executors.newFixedThreadPool(3);
+
+  private static String[] mediaNeeds() {
+    return Build.VERSION.SDK_INT >= 33 ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
+        : new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
+  }
+
+  boolean mediaAllowed() {
+    for (String p : mediaNeeds()) if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
+    return false;
+  }
+
+  void askMedia() { requestPermissions(mediaNeeds(), 8); }
 
   void pick() {
     String[] need = Build.VERSION.SDK_INT >= 33 ? new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO"}
@@ -1842,7 +1860,9 @@ public class MesajActivity extends Activity {
     t.setGravity(Gravity.CENTER);
     col.addView(t, -1, -2);
     sc.addView(col);
-    overlay.addView(sc, new FrameLayout.LayoutParams(-1, tall * 4 / 5, Gravity.BOTTOM));
+    Surukle pull = new Surukle(this, sc, px(60), this::dismiss);
+    pull.addView(sc, -1, -1);
+    overlay.addView(pull, new FrameLayout.LayoutParams(-1, tall * 4 / 5, Gravity.BOTTOM));
     blur(true);
     slide(overlay, tall);
     return col;

@@ -5,7 +5,7 @@ import android.graphics.drawable.Drawable;
 
 /** Üst ve alt çubuklar: resim yerine doğrudan çizilir, her temada kendi renginde ve keskin görünür. */
 final class Cubuk extends Drawable {
-  static final int UST = 0, ALT = 1, YAZARKEN = 2, KAYIT = 3;
+  static final int UST = 0, ALT = 1, YAZARKEN = 2, KAYIT = 3; // ALT: yalnız simgeler, YAZARKEN: yalnız gövde
 
   private final int type, color, soft, edge;
   private final boolean dark;
@@ -58,19 +58,13 @@ final class Cubuk extends Drawable {
       c.drawRoundRect(new RectF(310, 17, 374, 60), 21.5f, 21.5f, p);
       glyph(c, send, 342, 38.5f, 24, Color.WHITE, false);
     } else {
-      body(c, new RectF(4, 8, 388, 68), color);
-      circle(c, 36.7f, 37, 20.5f, 0x4D000000, 0x66FFFFFF);
-      if (type == ALT) {
+      if (type == YAZARKEN) body(c, new RectF(4, 8, 388, 68), color);
+      else {
+        circle(c, 36.7f, 37, 20.5f, 0x4D000000, 0x66FFFFFF);
         camera(c);
         glyph(c, mic, 254, 37, 25, Color.WHITE, false);
         glyph(c, gallery, 290, 37, 25, Color.WHITE, false);
         glyph(c, sticker, 324, 37, 25, Color.WHITE, false);
-      } else {
-        glyph(c, gift, 36.7f, 36.5f, 23, Color.WHITE, false);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(Color.WHITE);
-        c.drawRoundRect(new RectF(323, 22, 377, 53), 15.5f, 15.5f, p);
-        glyph(c, send, 350, 37.5f, 21, color, false);
       }
     }
     c.restore();

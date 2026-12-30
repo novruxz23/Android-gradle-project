@@ -27,6 +27,9 @@ final class Galeri {
   private boolean showAlbums;
   private String album; // null: ana sayfa ya da albüm listesi
   private final List<JSONObject> shown = new ArrayList<>();
+  private ImageView add;
+  private Secici picker;
+  private boolean wantsPick;
   private final android.util.LruCache<String, Bitmap> cache = new android.util.LruCache<>(150);
 
   Galeri(MesajActivity a) { this.a = a; ui = a.ui; }
@@ -59,6 +62,8 @@ final class Galeri {
   FrameLayout open(boolean soft) {
     showAlbums = false;
     album = null;
+    folder = null;
+    picker = null;
     view = new FrameLayout(a);
     view.setClickable(true);
     view.setBackgroundColor(Gul.ZEMIN);
@@ -90,6 +95,7 @@ final class Galeri {
         rain.burst(v.getX() + nav.getLeft() + bar.getLeft() + v.getWidth() / 2f, view.getHeight() - px(50), 9);
         showAlbums = albums;
         album = null;
+        folder = null;
         movePill(true);
         paint(true, albums ? 1 : -1);
       });
@@ -104,12 +110,14 @@ final class Galeri {
     FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(px(48), px(44));
     xl.setMargins(px(10), px(10), 0, 0);
     view.addView(Gul.geri(a, this::back), xl);
-    ImageView add = ui.iconView(Ui.I_PLUS, 0xFFD0307F, 22);
+    add = ui.iconView(Ui.I_PLUS, 0xFFD0307F, 22);
     add.setBackground(ui.pill(0xF2FFEBF5, 99, Color.WHITE));
     add.setContentDescription("Fotoğraf ekle");
     Ui.press(add);
-    add.setOnClickListener(v -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-        .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"}).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 8));
+    add.setOnClickListener(v -> {
+      if (a.mediaAllowed()) choose();
+      else { wantsPick = true; a.askMedia(); }
+    });
     FrameLayout.LayoutParams al = new FrameLayout.LayoutParams(px(42), px(42), Gravity.RIGHT);
     al.setMargins(0, px(11), px(12), 0);
     view.addView(add, al);
@@ -144,15 +152,17 @@ final class Galeri {
 
   /** Telefonun geri tuşu: önce fotoğrafı, sonra albümü kapatır. */
   boolean geriTusu() {
+    if (picker != null && picker.opened()) { picker.close(); return true; }
     if (viewer != null && viewer.getParent() == view) { view.removeView(viewer); return true; }
-    if (album == null) return false;
+    if (album == null && folder == null) return false;
     back();
     return true;
   }
 
   private void back() {
-    if (album == null) { a.close(); return; }
+    if (album == null && folder == null) { a.close(); return; }
     album = null;
+    folder = null;
     paint(true, -1);
   }
 
@@ -161,15 +171,23 @@ final class Galeri {
   /** dir: 0 ilk açılış ya da yenileme, 1 sağdan, -1 soldan kayarak gelir. */
   private void paint(boolean animate, int dir) {
     View old = body.getChildCount() > 0 ? body.getChildAt(body.getChildCount() - 1) : null;
-    int scrolled = !animate && old instanceof GridView ? ((GridView) old).getFirstVisiblePosition() : 0;
+    if (folder != null && !animate) return; // telefon klasörü eşitlemeden etkilenmez
+    int scrolled = 0;
+    if (!animate && album != null && grid != null) scrolled = grid.getFirstVisiblePosition();
     View next;
-    if (album != null) next = grid(animate);
+    if (folder != null) next = device(animate);
+    else if (album != null) next = grid(animate);
     else if (showAlbums) next = albums(animate);
     else next = home(animate && dir == 0);
-    nav.setVisibility(album == null ? View.VISIBLE : View.GONE);
-    ((View) nav.getParent()).setVisibility(album == null ? View.VISIBLE : View.GONE);
+    boolean top = album == null && folder == null;
+    ((View) nav.getParent()).setVisibility(top ? View.VISIBLE : View.GONE);
+    int plus = album != null ? View.VISIBLE : View.GONE; // ana sayfada ve listede "+" yok
+    if (add.getVisibility() != plus) {
+      add.setVisibility(plus);
+      if (plus == View.VISIBLE) ui.enter(add, 0, 0, .2f, 520, 250);
+    }
     body.addView(next, -1, -1);
-    if (scrolled > 0) ((GridView) next).setSelection(scrolled);
+    if (scrolled > 0) grid.setSelection(scrolled);
     if (old == null) return;
     if (dir == 0) { body.removeView(old); return; }
     int w = view.getWidth();
@@ -223,18 +241,74 @@ final class Galeri {
       grid.setLayoutAnimation(new android.view.animation.LayoutAnimationController(pop, .07f));
     }
     page.addView(grid, -1, -1);
-    heading(page, name(album) + " ♡");
+    TextView title = heading(page, name(album) + " ♡");
+    String id = album;
+    if (!id.equals("all") && !id.equals("fav")) title.setOnLongClickListener(v -> { rename(id, name(id)); return true; });
     if (shown.isEmpty()) page.addView(ui.center("Henüz bir şey yok\n＋ ile ekleyebilirsin", 15, 0xFFA93B83, ui.bold), -1, -1);
     return page;
   }
 
-  private void heading(FrameLayout page, String text) {
+  private TextView heading(FrameLayout page, String text) {
     TextView t = ui.center(text, 20, Gul.PEMBE, ui.black);
     t.setBackgroundColor(0xEBFBBFDA);
     t.setPadding(px(62), 0, px(62), 0);
     t.setSingleLine();
     t.setEllipsize(TextUtils.TruncateAt.END);
     page.addView(t, new FrameLayout.LayoutParams(-1, px(64), Gravity.TOP));
+    return t;
+  }
+
+  /* ---- Albümler: telefonun kendi klasörleri ---- */
+
+  private static final class Folder {
+    final String name;
+    final List<Uri> items = new ArrayList<>();
+    Folder(String name) { this.name = name; }
+  }
+
+  private Folder folder;
+  private List<Folder> folders; // son okunan liste
+
+  private static boolean video(Uri u) { return u.toString().contains("/video/"); }
+
+  private List<Folder> scan() {
+    Folder all = new Folder("Tüm Fotoğraflar");
+    Map<String, Folder> map = new LinkedHashMap<>();
+    Uri files = android.provider.MediaStore.Files.getContentUri("external");
+    try (android.database.Cursor q = a.getContentResolver().query(files,
+        new String[]{"_id", "media_type", "bucket_id", "bucket_display_name"}, "media_type IN (1,3)", null, "date_added DESC")) {
+      while (q != null && q.moveToNext()) {
+        Uri u = ContentUris.withAppendedId(q.getInt(1) == 3 ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, q.getLong(0));
+        String key = String.valueOf(q.getString(2)), name = q.getString(3);
+        all.items.add(u);
+        Folder f = map.get(key);
+        if (f == null) map.put(key, f = new Folder(name == null ? "Diğer" : name));
+        f.items.add(u);
+      }
+    } catch (RuntimeException e) { }
+    List<Folder> out = new ArrayList<>(map.values());
+    Collections.sort(out, (x, y) -> y.items.size() - x.items.size());
+    out.add(0, all);
+    return out;
+  }
+
+  /** Küçük resim arka planda okunur. */
+  private void show(ImageView v, Uri uri) {
+    String key = uri.toString();
+    v.setTag(key);
+    Bitmap b = cache.get(key);
+    v.setImageBitmap(b);
+    if (b != null) return;
+    a.pool.execute(() -> {
+      if (!key.equals(v.getTag())) return; // hızlı kaydırmada geçilen kareyi okuma
+      Bitmap t = a.thumb(uri);
+      if (t == null) return;
+      a.handler.post(() -> {
+        cache.put(key, t);
+        if (key.equals(v.getTag())) { v.setImageBitmap(t); v.setAlpha(0f); v.animate().alpha(1).setDuration(220).start(); }
+      });
+    });
   }
 
   private View albums(boolean animate) {
@@ -246,40 +320,166 @@ final class Galeri {
     LinearLayout col = new LinearLayout(a);
     col.setOrientation(LinearLayout.VERTICAL);
     col.setPadding(px(18), px(72), px(18), px(96));
-    for (int i = 0; i < ALBUMS.length; i++) {
-      String id = ALBUMS[i][0], name = albumName(id, ALBUMS[i][1]);
-      List<JSONObject> in = photos(id);
+    sc.addView(col);
+    page.addView(sc, -1, -1);
+    heading(page, "Albümler ♡");
+    if (!a.mediaAllowed()) {
+      col.addView(ui.center("Telefonundaki albümler burada görünür", 15, Gul.YAZI, ui.bold), Ui.lp(-1, -2, 0, px(60), 0, px(18)));
+      TextView ok = ui.primary("Fotoğraflara izin ver");
+      ok.setOnClickListener(v -> a.askMedia());
+      col.addView(ok, -1, px(56));
+      return page;
+    }
+    if (folders != null) cards(col, animate);
+    else col.addView(ui.center("Yükleniyor…", 15, Gul.YAZI, ui.bold), Ui.lp(-1, -2, 0, px(40), 0, 0));
+    new Thread(() -> {
+      List<Folder> found = scan();
+      a.handler.post(() -> {
+        boolean first = folders == null;
+        boolean same = !first && folders.size() == found.size() && folders.get(0).items.size() == found.get(0).items.size();
+        folders = found;
+        if (!same && col.isAttachedToWindow()) { col.removeAllViews(); cards(col, first); }
+      });
+    }).start();
+    return page;
+  }
+
+  private void cards(LinearLayout col, boolean animate) {
+    int i = 0;
+    for (Folder f : folders) {
       LinearLayout card = new LinearLayout(a);
       card.setGravity(Gravity.CENTER_VERTICAL);
       card.setPadding(px(12), px(12), px(14), px(12));
       card.setBackground(ui.pill(0x9EFFEBF5, 20, 0xB3FFFFFF));
       ImageView cover = new ImageView(a);
-      Bitmap b = in.isEmpty() ? null : thumb(in.get(0));
-      if (b != null) { cover.setImageBitmap(b); cover.setScaleType(ImageView.ScaleType.CENTER_CROP); }
-      else {
-        cover.setImageDrawable(ui.icon(id.equals("fav") ? Ui.I_HEART : Ui.I_GALLERY, 0xFFE0428E, 26));
-        cover.setScaleType(ImageView.ScaleType.CENTER);
-      }
+      cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
       cover.setBackground(ui.pill(0xCCFFD0E6, 16, Color.WHITE));
       cover.setClipToOutline(true);
-      card.addView(cover, px(60), px(60));
+      if (!f.items.isEmpty()) show(cover, f.items.get(0));
+      card.addView(cover, px(64), px(64));
       LinearLayout texts = new LinearLayout(a);
       texts.setOrientation(LinearLayout.VERTICAL);
-      texts.addView(ui.label(name, 16, Gul.YAZI, ui.bold));
-      texts.addView(ui.label(in.size() + " öğe", 13, Ui.alpha(Gul.YAZI, .7f), ui.medium));
+      texts.addView(ui.label(f.name, 16, Gul.YAZI, ui.bold));
+      texts.addView(ui.label(f.items.size() + " öğe", 13, Ui.alpha(Gul.YAZI, .7f), ui.medium));
       card.addView(texts, Ui.lp(0, -2, px(14), 0, 0, 0));
       ((LinearLayout.LayoutParams) texts.getLayoutParams()).weight = 1;
       card.addView(ui.label("›", 22, 0xFFE0428E, ui.bold));
       Ui.press(card);
-      card.setOnClickListener(v -> { album = id; paint(true, 1); });
-      if (!id.equals("all") && !id.equals("fav")) card.setOnLongClickListener(v -> { rename(id, name); return true; });
+      card.setOnClickListener(v -> { folder = f; paint(true, 1); });
       col.addView(card, Ui.lp(-1, -2, 0, 0, 0, px(11)));
-      if (animate) ui.enter(card, -40, 0, .92f, 600, 80 + i * 90);
+      if (animate && i < 9) ui.enter(card, -40, 0, .92f, 600, 60 + i++ * 70);
     }
-    sc.addView(col);
-    page.addView(sc, -1, -1);
-    heading(page, "Albümler ♡");
+  }
+
+  private View device(boolean animate) {
+    Folder f = folder;
+    FrameLayout page = new FrameLayout(a);
+    page.setBackgroundColor(Gul.ZEMIN);
+    page.setClickable(true);
+    GridView g = new GridView(a);
+    g.setNumColumns(3);
+    g.setHorizontalSpacing(px(6));
+    g.setVerticalSpacing(px(6));
+    g.setPadding(px(10), px(72), px(10), px(30));
+    g.setClipToPadding(false);
+    g.setVerticalScrollBarEnabled(false);
+    g.setSelector(new android.graphics.drawable.ColorDrawable(0));
+    int cell = (a.root.getWidth() - px(32)) / 3;
+    g.setAdapter(new BaseAdapter() {
+      public int getCount() { return f.items.size(); }
+      public Object getItem(int i) { return f.items.get(i); }
+      public long getItemId(int i) { return i; }
+      public View getView(int i, View old, ViewGroup parent) {
+        FrameLayout tile = (FrameLayout) old;
+        if (tile == null) {
+          tile = new FrameLayout(a);
+          tile.setLayoutParams(new AbsListView.LayoutParams(cell, cell));
+          ImageView v = new ImageView(a);
+          v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+          v.setBackground(ui.pill(0x66FFFFFF, 16, 0));
+          v.setClipToOutline(true);
+          tile.addView(v, -1, -1);
+          TextView mark = ui.label("▶", 15, Color.WHITE, ui.bold);
+          mark.setShadowLayer(4, 0, 1, 0xAA000000);
+          FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM);
+          l.setMargins(px(8), 0, 0, px(6));
+          tile.addView(mark, l);
+        }
+        Uri u = f.items.get(i);
+        show((ImageView) tile.getChildAt(0), u);
+        tile.getChildAt(1).setVisibility(video(u) ? View.VISIBLE : View.GONE);
+        return tile;
+      }
+    });
+    g.setOnItemClickListener((p, v, i, id) -> open(f.items.get(i)));
+    if (animate) {
+      android.view.animation.AnimationSet pop = new android.view.animation.AnimationSet(false);
+      pop.addAnimation(new android.view.animation.ScaleAnimation(.6f, 1, .6f, 1, 1, .5f, 1, .5f));
+      pop.addAnimation(new android.view.animation.AlphaAnimation(0, 1));
+      pop.setDuration(420);
+      pop.setInterpolator(Ui.spring());
+      g.setLayoutAnimation(new android.view.animation.LayoutAnimationController(pop, .05f));
+    }
+    page.addView(g, -1, -1);
+    heading(page, f.name + " ♡");
     return page;
+  }
+
+  /** Telefondaki fotoğraf: büyük göster; ortak albüme ekle ya da sohbete gönder. */
+  private void open(Uri uri) {
+    FrameLayout page = new FrameLayout(a);
+    page.setBackgroundColor(Color.BLACK);
+    page.setClickable(true);
+    if (video(uri)) {
+      VideoView v = new VideoView(a);
+      v.setVideoURI(uri);
+      page.addView(v, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+      v.start();
+    } else {
+      ImageView v = new ImageView(a);
+      page.addView(v, -1, -1);
+      a.pool.execute(() -> {
+        try {
+          Bitmap b = a.full(uri);
+          a.handler.post(() -> v.setImageBitmap(b));
+        } catch (Exception e) { a.handler.post(() -> a.say("Açılamadı")); }
+      });
+    }
+    LinearLayout bar = new LinearLayout(a);
+    String[] names = {"Kapat", "💗 Ortak albüme", "Sohbete gönder"};
+    for (int i = 0; i < 3; i++) {
+      int n = i;
+      TextView t = ui.center(names[i], 13.5f, Color.WHITE, ui.bold);
+      t.setBackground(ui.pill(n == 0 ? 0x55FFFFFF : Ui.alpha(ui.accent, .9f), 99, 0));
+      Ui.press(t);
+      t.setOnClickListener(v -> {
+        if (n == 0) view.removeView(page);
+        else if (n == 1) { view.removeView(page); add(Collections.singletonList(uri)); }
+        else { a.close(); a.sendAll(Collections.singletonList(uri), Collections.singletonList(video(uri))); }
+      });
+      bar.addView(t, Ui.lp(0, px(44), px(4), 0, px(4), 0));
+      ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = n == 0 ? .7f : 1.2f;
+    }
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    l.setMargins(px(10), 0, px(10), px(18));
+    page.addView(bar, l);
+    view.addView(page, -1, -1);
+    viewer = page;
+    ui.enter(page, 0, 0, .85f, 300, 0);
+  }
+
+  /** Uygulamanın kendi galeri seçicisi. */
+  private void choose() {
+    picker = new Secici(a);
+    picker.into(view, this::add);
+  }
+
+  /** İzin penceresinden dönüş. */
+  void allowed(boolean ok) {
+    boolean pick = wantsPick;
+    wantsPick = false;
+    if (!ok) { a.say("İzin verilmedi"); return; }
+    if (pick) choose(); else paint(true, 0);
   }
 
   private void rename(String id, String old) {
@@ -408,11 +608,7 @@ final class Galeri {
   }
 
   /** Seçilen dosyaları albüme ekler ve karşıya yollar. */
-  void add(Intent data) {
-    List<Uri> uris = new ArrayList<>();
-    if (data.getClipData() != null)
-      for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
-    else if (data.getData() != null) uris.add(data.getData());
+  private void add(List<Uri> uris) {
     String target = album == null ? "all" : album;
     a.say("Ekleniyor…");
     a.pool.execute(() -> {
