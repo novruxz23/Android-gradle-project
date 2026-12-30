@@ -104,7 +104,7 @@ final class Arama {
   void start(boolean video, boolean micOn, boolean camOn) {
     if (c != null) { restore(); return; }
     if (!permitted(video)) return;
-    if (!a.demo && a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); a.pair(); return; }
+    if (!a.demo && a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); a.openPairing(); return; }
     c = new Call();
     Muzik.get(a).hush();
     c.id = "c_" + Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().substring(0, 4);

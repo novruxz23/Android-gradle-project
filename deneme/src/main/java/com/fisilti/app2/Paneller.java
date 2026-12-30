@@ -56,14 +56,9 @@ final class Paneller {
     box.setPadding(px(6), px(8), px(6), px(8));
     box.setElevation(px(14));
     box.setClickable(true);
-    String[] icons = {Ui.I_GALLERY, Ui.I_PHONE, Ui.I_ALARM, Ui.I_SEARCH, Ui.I_USER, Ui.I_FOLDER, Ui.I_FRAME, Ui.I_BRUSH, Ui.I_HEART};
-    String[] names = {"Galeri", "Tel Bilgi", "Alarm", "Mesajlarda ara", "Profilim", "Gönderilen dosyalar", "Çerçeveler", "Tema", "Tepki emojileri"};
-    Runnable[] act = {a::gallery, this::phone, a::alarm, a::find, this::profile, this::files, this::frames, a::themes, this::emojis};
-    if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) {
-      icons = java.util.Arrays.copyOf(icons, icons.length + 1); icons[icons.length - 1] = Ui.I_HEART;
-      names = java.util.Arrays.copyOf(names, names.length + 1); names[names.length - 1] = "Sevgilinle eşleş";
-      act = java.util.Arrays.copyOf(act, act.length + 1); act[act.length - 1] = a::openPairing;
-    }
+    String[] icons = {Ui.I_PHONE, Ui.I_ALARM, Ui.I_SEARCH, Ui.I_USER, Ui.I_FOLDER, Ui.I_FRAME, Ui.I_BRUSH, Ui.I_HEART};
+    String[] names = {"Tel Bilgi", "Alarm", "Mesajlarda ara", "Profilim", "Gönderilen dosyalar", "Çerçeveler", "Tema", "Tepki emojileri"};
+    Runnable[] act = {this::phone, a::alarm, a::find, this::profile, this::files, this::frames, a::themes, this::emojis};
     for (int i = 0; i < names.length; i++) {
       Runnable r = act[i];
       LinearLayout row = new LinearLayout(a);
@@ -390,6 +385,8 @@ final class Paneller {
       a.say("Kaydedildi");
     });
     col.addView(save, Ui.lp(-1, px(58), 0, px(14), 0, 0));
+    if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null)
+      col.addView(link("💞 Sevgilinle eşleş", () -> { a.close(); a.openPairing(); }), -1, -2);
     col.addView(link("Vazgeç", a::close), -1, -2);
     ui.enter(photo, 0, 30, .6f, 450, 120);
   }

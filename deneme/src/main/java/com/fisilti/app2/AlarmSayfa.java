@@ -160,7 +160,11 @@ final class AlarmSayfa {
       });
       dr.addView(dayViews[i], Ui.lp(px(43), px(43), px(2.5f), 0, px(2.5f), 0));
     }
-    form.addView(dr, Ui.lp(-1, -2, 0, px(14), 0, 0));
+    dr.setClipChildren(false); // seçilen gün yukarı zıplayınca kesilmesin
+    dr.setClipToPadding(false);
+    dr.setPadding(0, px(6), 0, px(3));
+    form.setClipChildren(false);
+    form.addView(dr, Ui.lp(-1, -2, 0, px(8), 0, 0));
     note = ui.field("Not yaz 💕");
     note.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
     form.addView(note, Ui.lp(-1, px(52), 0, px(14), 0, 0));

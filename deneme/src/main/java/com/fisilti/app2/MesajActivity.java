@@ -61,6 +61,7 @@ public class MesajActivity extends Activity {
   Kayit kayit;
   KayitKutusu kutu;
   MediaPlayer player;
+  float speed = 1;
   String recPath, playing;
   long ms;
   final ArrayList<Integer> amps = new ArrayList<>();
@@ -174,14 +175,19 @@ public class MesajActivity extends Activity {
       public void afterTextChanged(Editable s) {
         typing(s.length() > 0);
         boolean typing = s.toString().trim().length() > 0;
-        marks.animate().alpha(typing ? 0 : 1).translationX(typing ? px(26) : 0).setDuration(typing ? 160 : 300).start();
+        boolean was = marks.getVisibility() != View.VISIBLE;
         button.show(typing);
+        marks.animate().cancel();
+        marks.setVisibility(typing ? View.INVISIBLE : View.VISIBLE);
         photoHit.setVisibility(typing ? View.GONE : View.VISIBLE);
         for (View i : icons) {
-          if (!(i instanceof Arti)) { i.setVisibility(typing ? View.GONE : View.VISIBLE); continue; }
-          if (!typing) i.setVisibility(View.VISIBLE);
-          i.animate().alpha(typing ? 0 : 1).scaleX(typing ? 0 : 1).scaleY(typing ? 0 : 1).setDuration(200)
-              .withEndAction(() -> { if (input.length() > 0) i.setVisibility(View.GONE); }).start();
+          i.animate().cancel();
+          i.setVisibility(typing ? View.GONE : View.VISIBLE);
+          i.setAlpha(1); i.setScaleX(1); i.setScaleY(1);
+        }
+        if (was && !typing) { // silince simgeler yumuşakça geri gelir
+          marks.setAlpha(0); marks.animate().alpha(1).setDuration(220).start();
+          for (View i : icons) if (i instanceof Arti) { i.setScaleX(0); i.setScaleY(0); i.animate().scaleX(1).scaleY(1).setDuration(260).start(); }
         }
         input.getLayoutParams().width = px(typing ? 245 : 169);
         input.requestLayout();
@@ -644,20 +650,47 @@ public class MesajActivity extends Activity {
     for (int i = 0; i < feed.getChildCount(); i++) feed.getChildAt(i).invalidate();
   }
 
-  void play(String path) {
-    boolean same = path.equals(playing);
+  /** Aynı sese tekrar dokunmak duraklatır / sürdürür; from 0..1 ise o noktadan çalar. */
+  void play(String path, float from) {
+    if (path.equals(playing) && player != null) {
+      try {
+        if (from >= 0) { player.seekTo((int) (from * player.getDuration())); if (!player.isPlaying()) resume(); }
+        else if (player.isPlaying()) player.pause();
+        else resume();
+      } catch (IllegalStateException e) { stopPlay(); }
+      redraw();
+      return;
+    }
     stopPlay();
-    if (same) return;
     try {
-      Muzik.get(this).hush();
       player = new MediaPlayer();
       player.setDataSource(path);
       player.prepare();
       player.setOnCompletionListener(m -> stopPlay());
-      player.start();
+      if (from > 0) player.seekTo((int) (from * player.getDuration()));
       playing = path;
-    } catch (IOException e) { stopPlay(); }
+      resume();
+    } catch (IOException | IllegalStateException e) { stopPlay(); }
   }
+
+  private void resume() {
+    Muzik.get(this).hush();
+    player.start();
+    applySpeed();
+  }
+
+  private void applySpeed() {
+    try { player.setPlaybackParams(player.getPlaybackParams().setSpeed(speed)); }
+    catch (IllegalStateException | IllegalArgumentException e) { }
+  }
+
+  void nextSpeed() {
+    speed = speed == 1 ? 1.5f : speed == 1.5f ? 2 : 1;
+    if (player != null && player.isPlaying()) applySpeed();
+    redraw();
+  }
+
+  private void redraw() { for (int i = 0; i < feed.getChildCount(); i++) feed.getChildAt(i).invalidate(); }
 
   @Override protected void onStop() {
     finishRecord(false); stopPlay();
@@ -1276,7 +1309,13 @@ public class MesajActivity extends Activity {
       @Override public boolean onSingleTapUp(MotionEvent e) {
         if (v.onChip(e.getX(), e.getY())) pat(i);
         else if (v.onQuote(e.getX(), e.getY())) Goruntule.photo(MesajActivity.this, v.shotPath);
-        else if (m.has("voice") && e.getX() < px(46)) play(m.optString("voice"));
+        else if (m.has("voice")) {
+          String path = m.optString("voice");
+          float x = e.getX(), y = e.getY(), w = v.getWidth();
+          if (x < px(50)) play(path, -1);
+          else if (path.equals(playing) && y > px(44) && x < px(132)) nextSpeed();
+          else if (y < px(48)) play(path, Math.max(0, Math.min(.98f, (x - px(54)) / (w - px(70)))));
+        }
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
         else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
         else if (v.tiles != null) Goruntule.album(MesajActivity.this, v.albumPaths);
@@ -2206,7 +2245,7 @@ public class MesajActivity extends Activity {
 
     @Override protected void onMeasure(int ws, int hs) {
       if (gift != null) { setMeasuredDimension((int) Math.ceil(gift.width()), (int) Math.ceil(gift.height()) + extra()); return; }
-      if (msg.has("voice")) { setMeasuredDimension(px(259), px(68) + extra()); return; }
+      if (msg.has("voice")) { setMeasuredDimension(px(264), px(72) + extra()); return; }
       if (msg.has("call")) { setMeasuredDimension(px(250), px(68) + extra()); return; }
       if (msg.has("lat")) { setMeasuredDimension(px(240), px(196) + extra()); return; }
       if (msg.has("file") && !msg.has("vid")) { setMeasuredDimension(px(252), px(78) + extra()); return; }
@@ -2264,38 +2303,7 @@ public class MesajActivity extends Activity {
       p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0x99FFFFFF); c.drawPath(shape, p);
       p.setStyle(Paint.Style.FILL);
       if (msg.has("voice")) {
-        p.setColor(Color.WHITE); c.drawCircle(23 * u, 23 * u, 19 * u, p);
-        p.setColor(0xFFD0307F);
-        if (msg.optString("voice").equals(playing)) {
-          c.drawRect(17 * u, 15 * u, 21 * u, 29 * u, p); c.drawRect(25 * u, 15 * u, 29 * u, 29 * u, p);
-        } else {
-          Path tri = new Path();
-          tri.moveTo(18 * u, 16 * u); tri.lineTo(30 * u, 23 * u); tri.lineTo(18 * u, 30 * u); tri.close();
-          c.drawPath(tri, p);
-        }
-        String[] a = msg.optString("wave").split(",");
-        boolean on = msg.optString("voice").equals(playing) && player != null;
-        long total = Math.max(1, msg.optLong("dur")), at = on ? player.getCurrentPosition() : 0;
-        float done = on ? Math.min(1, at / (float) total) : 0, beat = android.os.SystemClock.uptimeMillis() / 90f;
-        int peak = 1;
-        for (String n : a) if (!n.isEmpty()) peak = Math.max(peak, Integer.parseInt(n));
-        for (int i = 0; i < 32 && a.length >= 40; i++) {
-          String n = a[i * 40 / 32];
-          float share = n.isEmpty() ? 0 : Integer.parseInt(n) / (float) peak; // en yüksek yere göre
-          float bh = (4 + share * share * 28) * u, x = (50 + i * 5.4f) * u;
-          boolean passed = on && i / 32f <= done;
-          if (on) { // çalan yerin çevresi belirgin şekilde zıplar
-            float near = Math.max(0, 1 - Math.abs(i / 32f - done) * 6);
-            bh *= 1 + near * (.55f + .45f * (float) Math.sin(beat + i * 1.3f));
-            bh += near * 7 * u * (float) Math.abs(Math.sin(beat * .7f + i));
-          }
-          bh = Math.min(bh, 40 * u);
-          p.setColor(passed ? Color.WHITE : 0x73FFFFFF);
-          c.drawRoundRect(new RectF(x, 22.5f * u - bh / 2, x + 3.3f * u, 22.5f * u + bh / 2), 1.7f * u, 1.7f * u, p);
-        }
-        p.setColor(Color.WHITE); p.setTypeface(medium); p.setTextSize(11.5f * u);
-        c.drawText(length(on ? at : msg.optLong("dur")), 230 * u, 27 * u, p);
-        if (on) postInvalidateDelayed(16);
+        voice(c, w);
       } else if (msg.has("call")) {
         JSONObject call = msg.optJSONObject("call");
         String status = call.optString("status");
@@ -2409,6 +2417,86 @@ public class MesajActivity extends Activity {
       c.clipRect(0f, -2f, 22f * tickT, 18f); c.drawPath(tick, p); c.restore();
       p.setStrokeCap(Paint.Cap.BUTT);
       chip(c, w, h);
+    }
+
+    /** Sesli mesaj: nabız atan oynat düğmesi, yumuşak dolan dalga, süre ve hız. */
+    private void voice(Canvas c, float w) {
+      boolean on = msg.optString("voice").equals(playing) && player != null, running = false;
+      long total = Math.max(1, msg.optLong("dur")), at = 0;
+      if (on) try {
+        running = player.isPlaying();
+        at = player.getCurrentPosition();
+        total = Math.max(1, player.getDuration());
+      } catch (IllegalStateException e) { }
+      float done = on ? Math.min(1, at / (float) total) : 0;
+      long now = android.os.SystemClock.uptimeMillis();
+      float cx = 27 * u, cy = 27 * u, r = 18 * u;
+
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(Color.WHITE);
+      if (running) for (int i = 0; i < 2; i++) { // düğmeden yayılan halkalar
+        float q = ((now % 1400) / 1400f + i * .5f) % 1;
+        p.setAlpha((int) (110 * (1 - q)));
+        c.drawCircle(cx, cy, r + q * 8 * u, p);
+      }
+      p.setAlpha(255);
+      c.drawCircle(cx, cy, r, p);
+      p.setColor(MINE[tema]);
+      if (running) {
+        c.drawRoundRect(new RectF(cx - 6 * u, cy - 7 * u, cx - 2 * u, cy + 7 * u), 2 * u, 2 * u, p);
+        c.drawRoundRect(new RectF(cx + 2 * u, cy - 7 * u, cx + 6 * u, cy + 7 * u), 2 * u, 2 * u, p);
+      } else {
+        Path tri = new Path();
+        tri.moveTo(cx - 3.5f * u, cy - 6.5f * u); tri.lineTo(cx + 7 * u, cy); tri.lineTo(cx - 3.5f * u, cy + 6.5f * u); tri.close();
+        p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeWidth(3 * u); p.setStrokeJoin(Paint.Join.ROUND);
+        c.drawPath(tri, p);
+        p.setStyle(Paint.Style.FILL);
+      }
+
+      String[] a = msg.optString("wave").split(",");
+      int bars = 32, peak = 1;
+      for (String n : a) if (!n.isEmpty()) peak = Math.max(peak, Integer.parseInt(n));
+      float x0 = 54 * u, step = (w - 70 * u) / bars, thick = step * .52f;
+      Path wave = new Path();
+      for (int i = 0; i < bars; i++) {
+        String n = a.length >= 40 ? a[i * 40 / bars] : "30";
+        float share = n.isEmpty() ? 0 : Integer.parseInt(n) / (float) peak; // en yüksek yere göre
+        float bh = (4 + share * share * 24) * u, x = x0 + i * step;
+        if (running) { // yalnız çalan yer hafifçe kabarır
+          float near = Math.max(0, 1 - Math.abs((i + .5f) / bars - done) * 9);
+          bh *= 1 + near * (.3f + .15f * (float) Math.sin(now / 95.0 + i));
+        }
+        wave.addRoundRect(new RectF(x, cy - bh / 2, x + thick, cy + bh / 2), thick / 2, thick / 2, Path.Direction.CW);
+      }
+      p.setColor(0x66FFFFFF);
+      c.drawPath(wave, p);
+      if (on) {
+        float head = x0 + done * (bars * step - (step - thick));
+        c.save();
+        c.clipRect(x0, 0, head, 54 * u); // çubuğun içinde bile pürüzsüz dolar
+        p.setColor(Color.WHITE);
+        c.drawPath(wave, p);
+        c.restore();
+        p.setColor(Color.WHITE);
+        p.setAlpha(80);
+        c.drawCircle(head, cy, 7 * u, p);
+        p.setAlpha(255);
+        c.drawCircle(head, cy, 4 * u, p);
+      }
+
+      float mid = getHeight() - extra() - 14 * u;
+      p.setColor(Color.WHITE); p.setTypeface(medium); p.setTextSize(11.5f * u);
+      String time = length(on ? at : total);
+      c.drawText(time, x0, mid + 4 * u, p);
+      if (on) { // hız düğmesi: dokun, 1x / 1.5x / 2x
+        float left = x0 + p.measureText(time) + 8 * u;
+        p.setColor(0x40FFFFFF);
+        c.drawRoundRect(new RectF(left, mid - 8 * u, left + 32 * u, mid + 8 * u), 8 * u, 8 * u, p);
+        p.setColor(Color.WHITE); p.setTypeface(ui.bold); p.setTextSize(10.5f * u); p.setTextAlign(Paint.Align.CENTER);
+        c.drawText(speed == 1 ? "1x" : speed == 2 ? "2x" : "1.5x", left + 16 * u, mid + 3.8f * u, p);
+        p.setTextAlign(Paint.Align.LEFT);
+      }
+      if (running) postInvalidateDelayed(16);
     }
 
     /** Harita görünümlü konum kartı. */
