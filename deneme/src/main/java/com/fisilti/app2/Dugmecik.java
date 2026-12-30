@@ -31,11 +31,11 @@ final class Dugmecik extends View {
     animate().cancel();
     if (want) {
       setVisibility(VISIBLE);
-      setScaleX(0); setScaleY(0); setRotation(send ? -120 : 90);
+      setScaleX(0); setScaleY(0); setRotation(send ? 0 : 90);
       animate().scaleX(1).scaleY(1).rotation(0).setStartDelay(send ? 0 : 90).setDuration(620).setInterpolator(Ui.spring()).start();
     } else {
       long wait = Math.max(0, 420 - (SystemClock.uptimeMillis() - flown));
-      animate().scaleX(0).scaleY(0).rotation(send ? 60 : -60).setStartDelay(wait).setDuration(220)
+      animate().scaleX(0).scaleY(0).rotation(send ? 0 : -60).setStartDelay(wait).setDuration(220)
           .withEndAction(() -> { if (!on) setVisibility(INVISIBLE); }).start();
     }
     invalidate();
@@ -56,7 +56,12 @@ final class Dugmecik extends View {
 
   @Override protected void onDraw(Canvas c) {
     long now = SystemClock.uptimeMillis();
-    float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() * (send ? .37f : .39f);
+    if (send) {
+      pill(c, now);
+      if (now - flown < 450) postInvalidateOnAnimation();
+      return;
+    }
+    float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() * .39f;
     float breath = (now % 1600) / 1600f;
     p.setStyle(Paint.Style.STROKE); // yayılan halka
     p.setStrokeWidth(2 * u);
@@ -66,46 +71,41 @@ final class Dugmecik extends View {
     p.setStyle(Paint.Style.FILL);
     p.setAlpha(255);
     p.setColor(Color.BLACK);
-    p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-        send ? Ui.mix(accent, Color.WHITE, .3f) : 0xFFFFF0B8, send ? Ui.mix(accent, Color.BLACK, .08f) : 0xFFFFB3D4, Shader.TileMode.CLAMP));
+    p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, 0xFFFFF0B8, 0xFFFFB3D4, Shader.TileMode.CLAMP));
     c.drawCircle(cx, cy, r, p);
     p.setShader(null);
-    if (send) { // ince cam kenar
-      p.setStyle(Paint.Style.STROKE);
-      p.setStrokeWidth(1.4f * u);
-      p.setColor(0x8CFFFFFF);
-      c.drawCircle(cx, cy, r - .7f * u, p);
-      p.setStyle(Paint.Style.FILL);
-    }
-    if (send) plane(c, cx, cy, r, now);
-    else box(c, cx, cy, r, now);
+    box(c, cx, cy, r, now);
     if (getVisibility() == VISIBLE) postInvalidateDelayed(30);
   }
 
-  private void plane(Canvas c, float cx, float cy, float r, long now) {
-    float t = (now - flown) / 420f, k = r / 17f;
+  /** Instagram'daki gibi: yatay hap düğme, içinde ince çizgili kâğıt uçak. */
+  private void pill(Canvas c, long now) {
+    float cx = getWidth() / 2f, cy = getHeight() / 2f, w = 28 * u, h = 18 * u;
+    path.rewind();
+    path.addRoundRect(cx - w, cy - h, cx + w, cy + h, h, h, Path.Direction.CW);
+    p.setStyle(Paint.Style.FILL);
+    p.setColor(Color.BLACK);
+    p.setShader(new LinearGradient(cx - w, cy + h, cx + w, cy - h,
+        Ui.mix(accent, Color.BLACK, .06f), Ui.mix(accent, Color.WHITE, .22f), Shader.TileMode.CLAMP));
+    c.drawPath(path, p);
+    p.setShader(null);
+    float t = (now - flown) / 420f, dx = 0, dy = 0;
+    if (t < .5f) { float q = t * 2; dx = q * q * 1.6f * w; dy = -q * q * 2 * h; } // uçup gider
+    else if (t < 1) { float q = 1 - (t - .5f) * 2; dx = -q * q * 1.6f * w; dy = q * q * 2 * h; } // soldan döner
     c.save();
-    path.rewind();
-    path.addCircle(cx, cy, r, Path.Direction.CW);
     c.clipPath(path);
-    float dx = 0, dy = 0;
-    if (t < .5f) { float q = t * 2; dx = q * q * 2 * r; dy = -q * q * 2 * r; } // uçup gider
-    else if (t < 1) { float q = 1 - (t - .5f) * 2; dx = -q * q * 2 * r; dy = q * q * 2 * r; } // alttan döner
     c.translate(cx + dx, cy + dy);
-    c.scale(k, k);
-    c.translate(-12.6f, -11.4f); // ucu yukarı bakan uçağı görsel olarak ortala
+    c.scale(u, u);
+    c.translate(-12, -11.6f);
     path.rewind();
-    path.moveTo(21, 3); path.lineTo(14.5f, 21); path.lineTo(11, 13); path.lineTo(3, 9.5f); path.close();
+    path.moveTo(22, 3); path.lineTo(11.7f, 20.3f); path.lineTo(9.2f, 10.1f); path.lineTo(2, 3); path.close();
+    path.moveTo(22, 3); path.lineTo(9.2f, 10.1f);
     p.setColor(Color.WHITE);
+    p.setStyle(Paint.Style.STROKE);
+    p.setStrokeWidth(2);
     p.setStrokeJoin(Paint.Join.ROUND);
     p.setStrokeCap(Paint.Cap.ROUND);
-    p.setStrokeWidth(2.4f);
-    p.setStyle(Paint.Style.FILL_AND_STROKE);
     c.drawPath(path, p);
-    p.setStyle(Paint.Style.STROKE);
-    p.setStrokeWidth(1.7f);
-    p.setColor(Ui.mix(accent, Color.WHITE, .1f));
-    c.drawLine(11, 13, 17, 7, p);
     p.setStyle(Paint.Style.FILL);
     c.restore();
   }
