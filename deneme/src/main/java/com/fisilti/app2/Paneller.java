@@ -94,9 +94,7 @@ final class Paneller {
     int rows = 1 + (plain ? 1 : 0) + (plain && own ? 1 : 0) + (own ? 1 : 0);
     int menuHeight = px(38 + rows * 46 + (own ? 6 : 0));
     int height = a.root.getHeight() > 0 ? a.root.getHeight() : a.tall;
-    height = Math.max(height, a.tall); // klavye az önce kapandıysa tam boya göre
-    int block = px(60) + h + px(8) + menuHeight; // tepkiler + mesaj + menü ekranın ortasında durur
-    int top = Math.max(px(92), Math.min((height - block) / 2 + px(60), height - h - menuHeight - px(24)));
+    int top = Math.max(px(78), Math.min(at[1] - base[1], height - h - menuHeight - px(24)));
 
     Bitmap shot = Bitmap.createBitmap(bubble.getWidth(), h, Bitmap.Config.ARGB_8888);
     bubble.draw(new Canvas(shot));
