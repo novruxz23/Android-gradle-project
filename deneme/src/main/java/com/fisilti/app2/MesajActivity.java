@@ -1006,6 +1006,7 @@ public class MesajActivity extends Activity {
       List<JSONObject> fresh = new ArrayList<>();
       Set<Integer> dead = new TreeSet<>(Collections.reverseOrder());
       boolean dirty = false;
+      Set<JSONObject> touched = Collections.newSetFromMap(new IdentityHashMap<>());
       for (Iterator<String> it = sync.docs.keys(); it.hasNext(); ) {
         String path = it.next();
         if (!path.startsWith("messages/")) continue;
@@ -1042,9 +1043,19 @@ public class MesajActivity extends Activity {
           if (!other.isEmpty()) m.put("peer", other);
         }
         if (i == null) fresh.add(m);
-        else if (!before.equals(m.toString())) dirty = true;
+        else if (!same(before, m, false)) {
+          if (same(before, m, true)) touched.add(m); else dirty = true;
+        }
       }
-      if (fresh.isEmpty() && dead.isEmpty() && !dirty) return;
+      if (fresh.isEmpty() && dead.isEmpty() && !dirty) {
+        if (touched.isEmpty()) return;
+        getSharedPreferences("mesaj", 0).edit().putString("list", list.toString()).apply();
+        for (int k = 0; k < feed.getChildCount(); k++) {
+          View child = feed.getChildAt(k);
+          if (child instanceof Bubble && touched.contains(((Bubble) child).msg)) ((Bubble) child).reacted();
+        }
+        return;
+      }
       if (!dead.isEmpty()) { close(); cancel(); }
       for (int i : dead) list.remove(i);
       Collections.sort(fresh, (a, b) -> Long.compare(a.optLong("ts"), b.optLong("ts")));
@@ -1055,6 +1066,17 @@ public class MesajActivity extends Activity {
       render();
       if (!bottom && fresh.isEmpty()) scroll.post(() -> scroll.post(() -> scroll.scrollTo(0, y)));
     } catch (JSONException e) { }
+  }
+
+  /** JSON metninin anahtar sırası değişebilir: değerleri karşılaştır. */
+  private static boolean same(String before, JSONObject now, boolean ignoreReactions) throws JSONException {
+    JSONObject old = new JSONObject(before);
+    Set<String> keys = new HashSet<>();
+    for (Iterator<String> i = old.keys(); i.hasNext(); ) keys.add(i.next());
+    for (Iterator<String> i = now.keys(); i.hasNext(); ) keys.add(i.next());
+    if (ignoreReactions) { keys.remove("react"); keys.remove("peer"); keys.remove("peerReact"); }
+    for (String k : keys) if (!String.valueOf(old.opt(k)).equals(String.valueOf(now.opt(k)))) return false;
+    return true;
   }
 
   String body(JSONObject d) {
@@ -1211,7 +1233,16 @@ public class MesajActivity extends Activity {
     return null;
   }
 
+  /** Yanıtlarken kısacık titreşim. */
+  void buzz() {
+    android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+    if (v == null) return;
+    if (Build.VERSION.SDK_INT >= 26) v.vibrate(android.os.VibrationEffect.createOneShot(28, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+    else v.vibrate(28);
+  }
+
   void quoteBar(String title, String body) {
+    if (!"Düzenle".equals(title)) buzz();
     rbar.removeAllViews();
     LinearLayout col2 = new LinearLayout(this);
     col2.setOrientation(LinearLayout.VERTICAL);
@@ -1315,9 +1346,9 @@ public class MesajActivity extends Activity {
         else if (m.has("voice")) {
           String path = m.optString("voice");
           float x = e.getX(), y = e.getY(), w = v.getWidth();
-          if (x < px(50)) play(path, -1);
-          else if (path.equals(playing) && y > px(44) && x < px(132)) nextSpeed();
-          else if (y < px(48)) play(path, Math.max(0, Math.min(.98f, (x - px(54)) / (w - px(70)))));
+          if (x < px(62)) play(path, -1);
+          else if (path.equals(playing) && y > px(56) && x < px(146)) nextSpeed();
+          else if (y < px(58)) play(path, Math.max(0, Math.min(.98f, (x - px(66)) / (w - px(84)))));
         }
         else if (m.has("call")) calling(m.optJSONObject("call").optBoolean("video"));
         else if (m.has("vid")) watch(m.optString("vid"), m.optBoolean("ayna"));
@@ -1479,9 +1510,8 @@ public class MesajActivity extends Activity {
       if (emoji.equals(m.optString("react"))) m.remove("react"); else m.put("react", emoji);
     } catch (JSONException e) { }
     save();
-    int y = scroll.getScrollY();
-    render();
-    scroll.post(() -> scroll.post(() -> scroll.scrollTo(0, y)));
+    Bubble b = bubbleAt(i);
+    if (b != null && b.msg == m) b.reacted(); else render();
   }
 
   void at(FrameLayout p, View v, int x, int y, int w, int h) {
@@ -2134,8 +2164,9 @@ public class MesajActivity extends Activity {
   class Bubble extends View {
     final TextPaint tp = new TextPaint(1);
     final Paint p = new Paint(1);
-    final String text, time, quote, emoji;
-    final int count;
+    final String text, time, quote;
+    String emoji;
+    int count;
     final RectF chipBox = new RectF();
     final boolean first;
     boolean isLast = true;
@@ -2170,6 +2201,15 @@ public class MesajActivity extends Activity {
     }
 
     int extra() { return emoji.isEmpty() ? 0 : px(12); }
+
+    /** Tepki değişti: bütün sohbeti yeniden kurmadan yalnız bu balon. */
+    void reacted() {
+      String a = theirsOf(msg), b = mineOf(msg);
+      emoji = a.equals(b) ? b : a + b;
+      count = (a.isEmpty() ? 0 : 1) + (b.isEmpty() ? 0 : 1);
+      requestLayout();
+      invalidate();
+    }
 
     boolean onChip(float x, float y) {
       return !emoji.isEmpty() && x > chipBox.left - 6 * u && x < chipBox.right + 6 * u && y > chipBox.top - 8 * u && y < chipBox.bottom + 6 * u;
@@ -2248,7 +2288,7 @@ public class MesajActivity extends Activity {
 
     @Override protected void onMeasure(int ws, int hs) {
       if (gift != null) { setMeasuredDimension((int) Math.ceil(gift.width()), (int) Math.ceil(gift.height()) + extra()); return; }
-      if (msg.has("voice")) { setMeasuredDimension(px(264), px(72) + extra()); return; }
+      if (msg.has("voice")) { setMeasuredDimension(px(276), px(84) + extra()); return; }
       if (msg.has("call")) { setMeasuredDimension(px(250), px(68) + extra()); return; }
       if (msg.has("lat")) { setMeasuredDimension(px(240), px(196) + extra()); return; }
       if (msg.has("file") && !msg.has("vid")) { setMeasuredDimension(px(252), px(78) + extra()); return; }
@@ -2422,7 +2462,10 @@ public class MesajActivity extends Activity {
       chip(c, w, h);
     }
 
-    /** Sesli mesaj: nabız atan oynat düğmesi, yumuşak dolan dalga, süre ve hız. */
+    private Bitmap face; // sesi gönderenin fotoğrafı
+    private boolean faced;
+
+    /** Sesli mesaj: gönderenin fotoğrafı üstünde oynat düğmesi, ilerleme halkası, cam panelde dalga. */
     private void voice(Canvas c, float w) {
       boolean on = msg.optString("voice").equals(playing) && player != null, running = false;
       long total = Math.max(1, msg.optLong("dur")), at = 0;
@@ -2433,71 +2476,97 @@ public class MesajActivity extends Activity {
       } catch (IllegalStateException e) { }
       float done = on ? Math.min(1, at / (float) total) : 0;
       long now = android.os.SystemClock.uptimeMillis();
-      float cx = 27 * u, cy = 27 * u, r = 18 * u;
+      if (!faced) { faced = true; face = msg.optBoolean("gelen") ? peerRound() : round(); }
+      float cx = 33 * u, cy = 32 * u, r = 21 * u;
 
       p.setStyle(Paint.Style.FILL);
+      p.setColor(0x2EFFFFFF); // cam panel
+      c.drawRoundRect(new RectF(6 * u, 6 * u, w - 6 * u, 58 * u), 24 * u, 24 * u, p);
       p.setColor(Color.WHITE);
-      if (running) for (int i = 0; i < 2; i++) { // düğmeden yayılan halkalar
+      if (running) for (int i = 0; i < 2; i++) {
         float q = ((now % 1400) / 1400f + i * .5f) % 1;
-        p.setAlpha((int) (110 * (1 - q)));
-        c.drawCircle(cx, cy, r + q * 8 * u, p);
+        p.setAlpha((int) (90 * (1 - q)));
+        c.drawCircle(cx, cy, r + q * 9 * u, p);
       }
       p.setAlpha(255);
-      c.drawCircle(cx, cy, r, p);
-      p.setColor(MINE[tema]);
+      c.drawCircle(cx, cy, r + 1.5f * u, p);
+      if (face != null) {
+        p.setColor(Color.BLACK);
+        c.drawBitmap(face, null, new RectF(cx - r, cy - r, cx + r, cy + r), p);
+        p.setColor(0x4D000000);
+        c.drawCircle(cx, cy, r, p);
+      } else {
+        p.setColor(Color.BLACK);
+        p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, Ui.mix(MINE[tema], Color.WHITE, .25f), Ui.mix(MINE[tema], Color.BLACK, .15f), Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r, p);
+        p.setShader(null);
+      }
+      if (on) { // çevresinde ilerleme halkası
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.6f * u); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(Color.WHITE);
+        c.drawArc(cx - r - 4 * u, cy - r - 4 * u, cx + r + 4 * u, cy + r + 4 * u, -90, 360 * done, false, p);
+        p.setStrokeCap(Paint.Cap.BUTT); p.setStyle(Paint.Style.FILL);
+      }
+      p.setColor(Color.WHITE);
       if (running) {
-        c.drawRoundRect(new RectF(cx - 6 * u, cy - 7 * u, cx - 2 * u, cy + 7 * u), 2 * u, 2 * u, p);
-        c.drawRoundRect(new RectF(cx + 2 * u, cy - 7 * u, cx + 6 * u, cy + 7 * u), 2 * u, 2 * u, p);
+        c.drawRoundRect(new RectF(cx - 6 * u, cy - 7.5f * u, cx - 2 * u, cy + 7.5f * u), 2 * u, 2 * u, p);
+        c.drawRoundRect(new RectF(cx + 2 * u, cy - 7.5f * u, cx + 6 * u, cy + 7.5f * u), 2 * u, 2 * u, p);
       } else {
         Path tri = new Path();
-        tri.moveTo(cx - 3.5f * u, cy - 6.5f * u); tri.lineTo(cx + 7 * u, cy); tri.lineTo(cx - 3.5f * u, cy + 6.5f * u); tri.close();
+        tri.moveTo(cx - 4 * u, cy - 7 * u); tri.lineTo(cx + 7.5f * u, cy); tri.lineTo(cx - 4 * u, cy + 7 * u); tri.close();
         p.setStyle(Paint.Style.FILL_AND_STROKE); p.setStrokeWidth(3 * u); p.setStrokeJoin(Paint.Join.ROUND);
         c.drawPath(tri, p);
         p.setStyle(Paint.Style.FILL);
       }
 
       String[] a = msg.optString("wave").split(",");
-      int bars = 32, peak = 1;
-      for (String n : a) if (!n.isEmpty()) peak = Math.max(peak, Integer.parseInt(n));
-      float x0 = 54 * u, step = (w - 70 * u) / bars, thick = step * .52f;
-      Path wave = new Path();
+      int bars = 34, peak = 1;
+      float[] level = new float[bars];
       for (int i = 0; i < bars; i++) {
         String n = a.length >= 40 ? a[i * 40 / bars] : "30";
-        float share = n.isEmpty() ? 0 : Integer.parseInt(n) / (float) peak; // en yüksek yere göre
-        float bh = (4 + share * share * 24) * u, x = x0 + i * step;
-        if (running) { // yalnız çalan yer hafifçe kabarır
-          float near = Math.max(0, 1 - Math.abs((i + .5f) / bars - done) * 9);
-          bh *= 1 + near * (.3f + .15f * (float) Math.sin(now / 95.0 + i));
+        level[i] = n.isEmpty() ? 0 : Integer.parseInt(n);
+        peak = Math.max(peak, (int) level[i]);
+      }
+      float x0 = 66 * u, span = w - x0 - 18 * u, step = span / bars, thick = step * .55f;
+      Path wave = new Path();
+      for (int i = 0; i < bars; i++) { // komşularla yumuşatılmış, akıcı bir tepe çizgisi
+        float share = (level[Math.max(0, i - 1)] + 2 * level[i] + level[Math.min(bars - 1, i + 1)]) / 4 / peak;
+        float bh = (4 + (float) Math.pow(share, 1.5) * 28) * u, x = x0 + i * step;
+        if (running) {
+          float near = Math.max(0, 1 - Math.abs((i + .5f) / bars - done) * 8);
+          bh *= 1 + near * (.35f + .2f * (float) Math.sin(now / 90.0 + i));
         }
         wave.addRoundRect(new RectF(x, cy - bh / 2, x + thick, cy + bh / 2), thick / 2, thick / 2, Path.Direction.CW);
       }
-      p.setColor(0x66FFFFFF);
+      p.setColor(0x73FFFFFF);
       c.drawPath(wave, p);
       if (on) {
-        float head = x0 + done * (bars * step - (step - thick));
+        float head = x0 + done * (span - step + thick);
         c.save();
-        c.clipRect(x0, 0, head, 54 * u); // çubuğun içinde bile pürüzsüz dolar
+        c.clipRect(x0, 0, head, 60 * u);
         p.setColor(Color.WHITE);
         c.drawPath(wave, p);
         c.restore();
         p.setColor(Color.WHITE);
-        p.setAlpha(80);
-        c.drawCircle(head, cy, 7 * u, p);
-        p.setAlpha(255);
-        c.drawCircle(head, cy, 4 * u, p);
+        c.drawRoundRect(new RectF(head - 1.3f * u, cy - 19 * u, head + 1.3f * u, cy + 19 * u), 1.3f * u, 1.3f * u, p);
+        c.drawCircle(head, cy - 19 * u, 3.6f * u, p);
       }
 
       float mid = getHeight() - extra() - 14 * u;
       p.setColor(Color.WHITE); p.setTypeface(medium); p.setTextSize(11.5f * u);
       String time = length(on ? at : total);
       c.drawText(time, x0, mid + 4 * u, p);
+      float after = x0 + p.measureText(time) + 8 * u;
       if (on) { // hız düğmesi: dokun, 1x / 1.5x / 2x
-        float left = x0 + p.measureText(time) + 8 * u;
         p.setColor(0x40FFFFFF);
-        c.drawRoundRect(new RectF(left, mid - 8 * u, left + 32 * u, mid + 8 * u), 8 * u, 8 * u, p);
+        c.drawRoundRect(new RectF(after, mid - 8 * u, after + 32 * u, mid + 8 * u), 8 * u, 8 * u, p);
         p.setColor(Color.WHITE); p.setTypeface(ui.bold); p.setTextSize(10.5f * u); p.setTextAlign(Paint.Align.CENTER);
-        c.drawText(speed == 1 ? "1x" : speed == 2 ? "2x" : "1.5x", left + 16 * u, mid + 3.8f * u, p);
+        c.drawText(speed == 1 ? "1x" : speed == 2 ? "2x" : "1.5x", after + 16 * u, mid + 3.8f * u, p);
         p.setTextAlign(Paint.Align.LEFT);
+      } else { // küçük mikrofon işareti
+        Drawable mic = ui.icon(Ui.I_MIC, 0xCCFFFFFF, 13);
+        mic.setBounds((int) (after - 3 * u), (int) (mid - 7 * u), (int) (after + 10 * u), (int) (mid + 6 * u));
+        mic.draw(c);
+        p.setStyle(Paint.Style.FILL);
       }
       if (running) postInvalidateDelayed(16);
     }

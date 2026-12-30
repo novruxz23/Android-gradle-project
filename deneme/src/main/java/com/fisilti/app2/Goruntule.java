@@ -1,5 +1,6 @@
 package com.fisilti.app2;
 
+import android.animation.ValueAnimator;
 import android.content.ContentValues;
 import android.graphics.*;
 import android.media.MediaPlayer;
@@ -26,39 +27,38 @@ final class Goruntule {
     ScrollView scroll = new ScrollView(a);
     scroll.setVerticalScrollBarEnabled(false);
     scroll.setFillViewport(true);
-    GridLayout grid = new GridLayout(a);
-    grid.setColumnCount(2);
-    int gap = ui.px(8), side = ui.px(8), cell = (a.root.getWidth() - side * 2 - gap) / 2, n = paths.size();
-    grid.setPadding(side, ui.px(14), side, ui.px(14));
-    for (int i = 0, slot = 0; i < n; i++) {
+    int gap = ui.px(8), cell = (a.root.getWidth() - gap * 3) / 2, n = paths.size();
+    LinearLayout both = new LinearLayout(a);
+    both.setGravity(Gravity.CENTER_VERTICAL);
+    both.setPadding(gap, ui.px(14), 0, ui.px(14));
+    LinearLayout[] side = new LinearLayout[2];
+    int[] tall = new int[2];
+    for (int i = 0; i < 2; i++) {
+      side[i] = new LinearLayout(a);
+      side[i].setOrientation(LinearLayout.VERTICAL);
+      both.addView(side[i], Ui.lp(cell, -2, 0, 0, gap, 0));
+    }
+    for (int i = 0; i < n; i++) {
       String path = paths.get(i);
-      boolean wide = n % 2 == 1 && i == 0; // tek sayıda ilk fotoğraf boydan boya
-      int w = wide ? cell * 2 + gap : cell, h = wide ? Math.round(cell * 1.45f) : Math.round(cell * 1.34f);
+      Bitmap bm = a.small(path, cell);
+      // fotoğrafın kendi oranı: hiçbir yeri kesilmez
+      int h = bm == null ? cell : Math.round(cell * (float) bm.getHeight() / bm.getWidth());
+      int to = tall[0] <= tall[1] ? 0 : 1;
+      tall[to] += h + gap;
       FrameLayout f = new FrameLayout(a);
-      f.setBackground(ui.pill(0x66FFFFFF, 22, 0));
+      f.setBackground(ui.pill(0x66FFFFFF, 20, 0));
       f.setClipToOutline(true);
-      f.setElevation(ui.px(6));
+      f.setElevation(ui.px(5));
       ImageView v = new ImageView(a);
-      v.setImageBitmap(a.small(path, w));
-      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      v.setImageBitmap(bm);
+      v.setScaleType(ImageView.ScaleType.FIT_CENTER);
       f.addView(v, -1, -1);
-      View edge = new View(a);
-      edge.setBackground(ui.pill(0, 22, Color.WHITE));
-      f.addView(edge, -1, -1);
       Ui.press(f);
       f.setOnClickListener(x -> photo(a, path, paths, () -> album(a, paths)));
-      GridLayout.LayoutParams g = new GridLayout.LayoutParams(GridLayout.spec(slot / 2), GridLayout.spec(slot % 2, wide ? 2 : 1));
-      g.width = w;
-      g.height = h;
-      g.setMargins(0, 0, wide || slot % 2 == 1 ? 0 : gap, gap);
-      grid.addView(f, g);
-      slot += wide ? 2 : 1;
-      ui.enter(f, i % 2 == 0 ? -30 : 30, 40, .7f, 560, 60 + Math.min(i, 10) * 70);
+      side[to].addView(f, Ui.lp(cell, h, 0, 0, 0, gap));
+      ui.enter(f, to == 0 ? -30 : 30, 40, .8f, 520, 60 + Math.min(i, 10) * 60);
     }
-    LinearLayout middle = new LinearLayout(a);
-    middle.setGravity(Gravity.CENTER);
-    middle.addView(grid, -2, -2);
-    scroll.addView(middle, -1, -1);
+    scroll.addView(both, -1, -1);
     page.addView(scroll, -1, -1);
     page.addView(rain, -1, -1);
   }
@@ -66,7 +66,7 @@ final class Goruntule {
   private static final String[] QUICK = {"❤️", "😂", "😮", "😍", "😢", "👏", "🔥"};
 
   /** Alttaki yanıt alanı: hızlı emojiler, kamera, yazı, çıkartma, gönder. shown: ekrandaki resim. */
-  private static void replyBar(MesajActivity a, FrameLayout page, String preview, java.util.function.Supplier<String> shown) {
+  private static LinearLayout replyBar(MesajActivity a, FrameLayout page, String preview, java.util.function.Supplier<String> shown) {
     Ui ui = a.ui;
     java.util.function.LongSupplier ts = () -> {
       String path = shown.get();
@@ -79,6 +79,7 @@ final class Goruntule {
     java.util.function.Consumer<String> answer = t -> { // görüntüleyici açık kalır
       try {
         a.send(new JSONObject().put("text", t).put("reply", preview).put("rts", ts.getAsLong()));
+        a.buzz();
         a.say("Yanıt gönderildi");
       } catch (org.json.JSONException e) { }
     };
@@ -93,7 +94,6 @@ final class Goruntule {
 
     LinearLayout faces = new LinearLayout(a);
     faces.setClipChildren(false);
-    faces.setBackground(ui.pill(0x2EFFFFFF, 30, 0x40FFFFFF));
     faces.setPadding(ui.px(6), 0, ui.px(6), 0);
     for (int i = 0; i < QUICK.length; i++) {
       TextView t = ui.center(QUICK[i], 26, Color.WHITE, ui.bold);
@@ -158,6 +158,7 @@ final class Goruntule {
     row.addView(send, ui.px(48), ui.px(44));
     col.addView(row, -1, -2);
     page.addView(col, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    return col;
   }
 
   /** Dokun: emoji yukarı uçar. Basılı tut: büyür ve patlar. İkisi de yanıt olarak gider. */
@@ -226,39 +227,85 @@ final class Goruntule {
     ImageView x = icon(a, Ui.I_X);
     x.setContentDescription("Kapat");
     x.setOnClickListener(v -> a.dismiss());
-    page.addView(x, Ui.at(ui.px(18), ui.px(24), ui.px(46), ui.px(46)));
-    TextView count = ui.center(view.count(), 15, Color.WHITE, ui.bold);
-    count.setShadowLayer(8, 0, 1, 0xCC000000);
-    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-2, ui.px(46), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-    cl.topMargin = ui.px(24);
-    page.addView(count, cl);
-    LinearLayout save = new LinearLayout(a);
-    save.setGravity(Gravity.CENTER);
-    save.setPadding(ui.px(15), 0, ui.px(18), 0);
-    save.setBackground(ui.grad(99, Ui.alpha(Ui.mix(ui.accent, Color.WHITE, .25f), .95f), Ui.alpha(ui.accent, .95f)));
-    ImageView arrow = ui.iconView("M12 4v11M7 11l5 5 5-5M5 20h14", Color.WHITE, 20);
-    TextView word = ui.label("Kaydet", 14, Color.WHITE, ui.bold);
-    save.addView(arrow, ui.px(22), ui.px(22));
-    save.addView(word, Ui.lp(-2, -2, ui.px(7), 0, 0, 0));
+    FrameLayout top = new FrameLayout(a);
+    top.addView(x, Ui.at(ui.px(14), 0, ui.px(42), ui.px(42)));
+    TextView count = ui.center(view.count(), 13.5f, Color.WHITE, ui.bold);
+    count.setPadding(ui.px(14), ui.px(6), ui.px(14), ui.px(6));
+    count.setBackground(ui.pill(0x55000000, 99, 0x33FFFFFF));
+    count.setVisibility(all.size() > 1 ? View.VISIBLE : View.GONE);
+    top.addView(count, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+    String down = "M12 4v11M7 11l5 5 5-5M5 20h14";
+    ImageView save = icon(a, down);
     save.setContentDescription("Galeriye kaydet");
-    Ui.press(save);
     Runnable fresh = () -> {
-      arrow.setImageDrawable(ui.icon("M12 4v11M7 11l5 5 5-5M5 20h14", Color.WHITE, 20));
-      word.setText("Kaydet");
+      save.setImageDrawable(ui.icon(down, Color.WHITE, 22));
+      save.setBackground(ui.pill(0x66000000, 99, 0x55FFFFFF));
     };
     save.setOnClickListener(v -> {
       if (!save(a, view.path())) return;
-      arrow.setImageDrawable(ui.icon("M5 12.5l4.5 4.5L19 7", Color.WHITE, 22));
-      word.setText("Kaydedildi");
-      ui.enter(arrow, 0, -18, .2f, 520, 0);
+      save.setImageDrawable(ui.icon("M5 12.5l4.5 4.5L19 7", Color.WHITE, 22));
+      save.setBackground(ui.pill(ui.accent, 99, 0));
+      ui.enter(save, 0, 0, .4f, 520, 0);
     });
-    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-2, ui.px(46), Gravity.TOP | Gravity.RIGHT);
-    l.topMargin = ui.px(24);
-    l.rightMargin = ui.px(18);
-    page.addView(save, l);
-    view.moved = () -> { count.setText(view.count()); fresh.run(); };
-    replyBar(a, page, "📷 Fotoğraf", view::path);
-    ui.enter(view, 0, 0, .8f, 300, 0);
+    FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(ui.px(42), ui.px(42), Gravity.RIGHT);
+    sl.rightMargin = ui.px(14);
+    top.addView(save, sl);
+    FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, ui.px(42), Gravity.TOP);
+    tl.topMargin = ui.px(24);
+    page.addView(top, tl);
+    LinearLayout bottom = replyBar(a, page, "📷 Fotoğraf", view::path);
+    Runnable strip = filmstrip(a, bottom, all, view);
+    view.moved = () -> { count.setText(view.count()); fresh.run(); strip.run(); ui.enter(count, 0, 0, .8f, 260, 0); };
+    boolean[] bare = {false};
+    view.tapped = () -> { // tek dokunuş: yalnız fotoğraf kalsın
+      bare[0] = !bare[0];
+      for (View v : new View[]{top, bottom}) {
+        if (!bare[0]) v.setVisibility(View.VISIBLE);
+        v.animate().alpha(bare[0] ? 0 : 1).translationY(bare[0] ? (v == top ? -ui.px(20) : ui.px(30)) : 0).setStartDelay(0).setDuration(200)
+            .withEndAction(() -> { if (bare[0]) v.setVisibility(View.INVISIBLE); }).start();
+      }
+    };
+    ui.enter(view, 0, 0, .88f, 320, 0);
+  }
+
+  /** Alttaki küçük resim şeridi: seçili olan büyür; dokununca ona gider. */
+  private static Runnable filmstrip(MesajActivity a, LinearLayout into, List<String> all, Zoom view) {
+    Ui ui = a.ui;
+    if (all.size() < 2) return () -> { };
+    HorizontalScrollView scroll = new HorizontalScrollView(a);
+    scroll.setHorizontalScrollBarEnabled(false);
+    scroll.setClipChildren(false);
+    LinearLayout row = new LinearLayout(a);
+    row.setClipChildren(false);
+    row.setPadding(ui.px(4), ui.px(6), ui.px(4), ui.px(6));
+    for (int i = 0; i < all.size(); i++) {
+      int n = i;
+      ImageView v = new ImageView(a);
+      v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      v.setBackground(ui.pill(0x33FFFFFF, 11, 0));
+      v.setClipToOutline(true);
+      v.setOnClickListener(x -> view.go(n));
+      row.addView(v, Ui.lp(ui.px(40), ui.px(50), ui.px(4), 0, ui.px(4), 0));
+      a.pool.execute(() -> {
+        Bitmap b = a.small(all.get(n), ui.px(50));
+        a.handler.post(() -> v.setImageBitmap(b));
+      });
+    }
+    scroll.addView(row);
+    LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
+    l.gravity = Gravity.CENTER_HORIZONTAL;
+    l.bottomMargin = ui.px(6);
+    into.addView(scroll, 0, l);
+    Runnable mark = () -> {
+      for (int i = 0; i < row.getChildCount(); i++) {
+        boolean on = i == view.index();
+        row.getChildAt(i).animate().scaleX(on ? 1.18f : 1).scaleY(on ? 1.18f : 1).alpha(on ? 1 : .5f).setDuration(220).start();
+      }
+      View now = row.getChildAt(view.index());
+      scroll.smoothScrollTo(now.getLeft() - (scroll.getWidth() - now.getWidth()) / 2, 0);
+    };
+    Ui.ready(scroll, mark);
+    return mark;
   }
 
   private static TextView round(MesajActivity a, String s) {
@@ -285,15 +332,21 @@ final class Goruntule {
     } catch (Exception e) { a.say("Kaydedilemedi"); return false; }
   }
 
+  /** Modern görüntüleyici: parmağı izleyen sayfalar, fotoğrafın renginde bulanık fon, yuvarlak köşeler. */
   private static final class Zoom extends View {
     private final List<String> all;
     private int at;
-    private Bitmap picture;
-    private final Paint paint = new Paint(3);
+    private final Map<Integer, Bitmap[]> pages = new HashMap<>(); // {fotoğraf, bulanık fon}
+    private final Set<Integer> loading = new HashSet<>();
+    private final Paint paint = new Paint(3), shade = new Paint(2);
+    private final Matrix matrix = new Matrix();
+    private final RectF dst = new RectF();
     private float zoom = 1, x, y, drag, side;
+    private ValueAnimator slide;
     private final ScaleGestureDetector pinch;
     private final GestureDetector touch;
     private final MesajActivity a;
+    Runnable moved, tapped;
 
     Zoom(MesajActivity a, List<String> all, int at) {
       super(a);
@@ -313,87 +366,227 @@ final class Goruntule {
       });
       touch = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
         @Override public boolean onDown(MotionEvent e) { return true; }
+        @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+          if (tapped != null) tapped.run();
+          return true;
+        }
         @Override public boolean onDoubleTap(MotionEvent e) {
-          if (zoom > 1) { zoom = 1; x = y = 0; }
-          else {
-            zoom = 2.5f;
-            x = (getWidth() / 2f - e.getX()) * 1.5f;
-            y = (getHeight() / 2f - e.getY()) * 1.5f;
-            clamp();
-          }
-          invalidate();
+          if (zoom > 1) zoomTo(1, 0, 0);
+          else zoomTo(2.5f, (getWidth() / 2f - e.getX()) * 1.5f, (getHeight() / 2f - e.getY()) * 1.5f);
           return true;
         }
         @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
           if (pinch.isInProgress() || e2.getPointerCount() > 1) return true;
           if (zoom > 1) { x -= dx; y -= dy; clamp(); }
-          else if (Math.abs(drag) > Math.abs(side)) drag -= dy;
-          else if (Math.abs(side) > Math.abs(drag)) side -= dx;
-          else if (Math.abs(dx) > Math.abs(dy)) side -= dx;
-          else drag -= dy;
+          else if (drag != 0) drag -= dy;
+          else if (side != 0 || Math.abs(dx) > Math.abs(dy)) {
+            boolean edge = side - dx > 0 && Zoom.this.at == 0 || side - dx < 0 && Zoom.this.at == all.size() - 1;
+            side -= edge ? dx * .35f : dx; // uçlarda lastik gibi direnir
+          } else drag -= dy;
           invalidate();
+          return true;
+        }
+        @Override public boolean onFling(MotionEvent e1, MotionEvent e2, float vx, float vy) {
+          if (zoom == 1 && drag == 0 && Math.abs(vx) > 700 && Math.abs(vx) > Math.abs(vy) && side * vx > 0) turn(vx < 0 ? 1 : -1);
           return true;
         }
       });
     }
 
     String path() { return all.get(at); }
+    int index() { return at; }
     String count() { return all.size() > 1 ? at + 1 + " / " + all.size() : ""; }
-    Runnable moved;
 
-    boolean show() {
+    private static Bitmap decode(String path) {
       BitmapFactory.Options o = new BitmapFactory.Options();
       o.inJustDecodeBounds = true;
-      BitmapFactory.decodeFile(path(), o);
+      BitmapFactory.decodeFile(path, o);
       o.inSampleSize = 1;
       while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 2048) o.inSampleSize *= 2;
       o.inJustDecodeBounds = false;
-      picture = BitmapFactory.decodeFile(path(), o);
-      zoom = 1;
-      x = y = drag = side = 0;
-      invalidate();
-      return picture != null;
+      return BitmapFactory.decodeFile(path, o);
     }
 
-    private float fit() { return Math.min((float) getWidth() / picture.getWidth(), (float) getHeight() / picture.getHeight()); }
+    /** Küçültüp kutu bulanıklığı: arka fon fotoğrafın renklerini alır. */
+    private static Bitmap soft(Bitmap b) {
+      int w = 36, h = Math.max(1, Math.min(96, 36 * b.getHeight() / b.getWidth()));
+      Bitmap small = Bitmap.createScaledBitmap(b, w, h, true).copy(Bitmap.Config.ARGB_8888, true);
+      int[] in = new int[w * h], out = new int[w * h];
+      small.getPixels(in, 0, w, 0, 0, w, h);
+      for (int pass = 0; pass < 3; pass++) {
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+          int r = 0, g = 0, bl = 0, n = 0;
+          for (int q = -2; q <= 2; q++) for (int s = -2; s <= 2; s++) {
+            int c = in[Math.max(0, Math.min(h - 1, j + q)) * w + Math.max(0, Math.min(w - 1, i + s))];
+            r += Color.red(c); g += Color.green(c); bl += Color.blue(c); n++;
+          }
+          out[j * w + i] = Color.rgb(r / n, g / n, bl / n);
+        }
+        System.arraycopy(out, 0, in, 0, in.length);
+      }
+      small.setPixels(in, 0, w, 0, 0, w, h);
+      return small;
+    }
+
+    private static Bitmap[] page(String path) {
+      Bitmap b = decode(path);
+      return b == null ? null : new Bitmap[]{b, soft(b)};
+    }
+
+    /** Komşu sayfalar arka planda hazırlanır, uzaktakiler bırakılır. */
+    private void around() {
+      pages.keySet().removeIf(i -> Math.abs(i - at) > 1);
+      for (int i : new int[]{at - 1, at + 1}) {
+        if (i < 0 || i >= all.size() || pages.containsKey(i) || !loading.add(i)) continue;
+        a.pool.execute(() -> {
+          Bitmap[] made = page(all.get(i));
+          a.handler.post(() -> {
+            loading.remove(i);
+            if (made != null && Math.abs(i - at) <= 1) { pages.put(i, made); invalidate(); }
+          });
+        });
+      }
+    }
+
+    boolean show() {
+      if (!pages.containsKey(at)) {
+        Bitmap[] made = page(path());
+        if (made != null) pages.put(at, made);
+      }
+      zoom = 1;
+      x = y = drag = side = 0;
+      around();
+      invalidate();
+      return pages.containsKey(at);
+    }
+
+    /** Küçük resimden seçme. */
+    void go(int i) {
+      if (i == at || i < 0 || i >= all.size()) return;
+      float from = i > at ? .35f : -.35f;
+      at = i;
+      show();
+      if (moved != null) moved.run();
+      setAlpha(.2f);
+      setTranslationX(getWidth() * from);
+      animate().alpha(1).translationX(0).setStartDelay(0).setDuration(280).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    private void turn(int step) {
+      int next = at + step;
+      if (next < 0 || next >= all.size() || slide != null) return;
+      settle(-step * (getWidth() + 18 * a.u), () -> {
+        at = next;
+        side = 0;
+        show();
+        if (moved != null) moved.run();
+      });
+    }
+
+    private void settle(float to, Runnable end) {
+      if (slide != null) slide.cancel();
+      slide = ValueAnimator.ofFloat(side, to);
+      slide.setDuration(260);
+      slide.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+      slide.addUpdateListener(v -> { side = (float) v.getAnimatedValue(); invalidate(); });
+      slide.addListener(new android.animation.AnimatorListenerAdapter() {
+        @Override public void onAnimationEnd(android.animation.Animator x) { slide = null; if (end != null) end.run(); }
+      });
+      slide.start();
+    }
+
+    private void zoomTo(float to, float tx, float ty) {
+      float z0 = zoom, x0 = x, y0 = y;
+      ValueAnimator v = ValueAnimator.ofFloat(0, 1);
+      v.setDuration(260);
+      v.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+      v.addUpdateListener(an -> {
+        float k = (float) an.getAnimatedValue();
+        zoom = z0 + (to - z0) * k;
+        x = x0 + (tx - x0) * k;
+        y = y0 + (ty - y0) * k;
+        clamp();
+      });
+      v.start();
+    }
+
+    /** Fotoğraf üstteki düğmelerle alttaki şeridin arasına yerleşir. */
+    private float fit(Bitmap b) {
+      return Math.min((getWidth() - 16 * a.u) / b.getWidth(), (getHeight() - 320 * a.u) / b.getHeight());
+    }
+
+    private float centre() { return (getHeight() - 320 * a.u) / 2 + 78 * a.u; }
 
     private void clamp() {
-      if (picture == null) return;
-      float mx = Math.max(0, (picture.getWidth() * fit() * zoom - getWidth()) / 2);
-      float my = Math.max(0, (picture.getHeight() * fit() * zoom - getHeight()) / 2);
+      Bitmap[] now = pages.get(at);
+      if (now == null) return;
+      float mx = Math.max(0, (now[0].getWidth() * fit(now[0]) * zoom - getWidth()) / 2);
+      float my = Math.max(0, (now[0].getHeight() * fit(now[0]) * zoom - getHeight()) / 2);
       x = Math.max(-mx, Math.min(mx, x));
       y = Math.max(-my, Math.min(my, y));
       invalidate();
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+      if (e.getActionMasked() == MotionEvent.ACTION_DOWN && slide != null) return false;
       pinch.onTouchEvent(e);
       touch.onTouchEvent(e);
       if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-        if (Math.abs(drag) > getHeight() * .14f) a.dismiss();
-        else if (Math.abs(side) > getWidth() * .2f) {
-          int next = at + (side < 0 ? 1 : -1);
-          if (next >= 0 && next < all.size()) {
-            float from = side < 0 ? getWidth() : -getWidth();
-            at = next;
-            show();
-            if (moved != null) moved.run();
-            setTranslationX(from);
-            animate().translationX(0).setStartDelay(0).setDuration(250).start();
-          }
+        if (Math.abs(drag) > getHeight() * .13f) a.dismiss();
+        else if (drag != 0) {
+          ValueAnimator back = ValueAnimator.ofFloat(drag, 0);
+          back.setDuration(280);
+          back.setInterpolator(Ui.spring());
+          back.addUpdateListener(v -> { drag = (float) v.getAnimatedValue(); invalidate(); });
+          back.start();
+        } else if (side != 0 && slide == null) {
+          if (Math.abs(side) > getWidth() * .3f && (side < 0 ? at < all.size() - 1 : at > 0)) turn(side < 0 ? 1 : -1);
+          else settle(0, null);
         }
-        drag = side = 0;
-        invalidate();
       }
       return true;
     }
 
+    private void backdrop(Canvas c, int i, float alpha) {
+      Bitmap[] one = pages.get(i);
+      if (one == null || alpha <= 0) return;
+      float k = Math.max((float) getWidth() / one[1].getWidth(), (float) getHeight() / one[1].getHeight());
+      dst.set(0, 0, one[1].getWidth() * k, one[1].getHeight() * k);
+      dst.offset((getWidth() - dst.width()) / 2, (getHeight() - dst.height()) / 2);
+      shade.setAlpha((int) (255 * Math.min(1, alpha)));
+      c.drawBitmap(one[1], null, dst, shade);
+    }
+
+    private void photo(Canvas c, int i, float offset) {
+      Bitmap[] one = pages.get(i);
+      if (one == null) return;
+      Bitmap b = one[0];
+      boolean current = i == at;
+      float away = Math.min(1, Math.abs(offset) / getWidth());
+      float k = fit(b) * (current ? zoom : 1) * (1 - .12f * away) * (1 - Math.min(.3f, Math.abs(drag) / getHeight()));
+      float w = b.getWidth() * k, h = b.getHeight() * k;
+      float left = (getWidth() - w) / 2 + offset + (current ? x : 0), top = centre() - h / 2 + (current ? y + drag : 0);
+      dst.set(left, top, left + w, top + h);
+      float round = 22 * a.u * Math.max(0, 2 - (current ? zoom : 1)); // büyütünce köşeler düzleşir
+      BitmapShader skin = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+      matrix.setScale(k, k);
+      matrix.postTranslate(left, top);
+      skin.setLocalMatrix(matrix);
+      paint.setShader(skin);
+      c.drawRoundRect(dst, round, round, paint);
+      paint.setShader(null);
+    }
+
     @Override protected void onDraw(Canvas c) {
-      if (picture == null) return;
-      float k = fit() * zoom * (1 - Math.min(.3f, Math.abs(drag) / getHeight()));
-      float w = picture.getWidth() * k, h = picture.getHeight() * k;
-      float left = (getWidth() - w) / 2 + x + side, top = (getHeight() - h) / 2 + y + drag;
-      c.drawBitmap(picture, null, new RectF(left, top, left + w, top + h), paint);
+      float turn = Math.min(1, Math.abs(side) / Math.max(1, getWidth()));
+      int next = side < 0 ? at + 1 : at - 1;
+      float fade = 1 - Math.min(1, Math.abs(drag) / (getHeight() * .4f));
+      c.drawColor(Color.BLACK);
+      backdrop(c, at, fade);
+      if (side != 0) backdrop(c, next, turn * fade);
+      c.drawColor(0x8C000000);
+      photo(c, at, side);
+      if (side != 0) photo(c, next, side + (side < 0 ? 1 : -1) * (getWidth() + 18 * a.u));
     }
   }
 
