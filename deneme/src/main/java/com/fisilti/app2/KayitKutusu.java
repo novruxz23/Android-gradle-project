@@ -15,6 +15,9 @@ final class KayitKutusu extends View {
   private float live, lid;
   private boolean onBin;
   long sampleAt;
+  private long binning; // silme animasyonunun başlangıcı
+  private float level;
+  private Kayit binned;
 
   KayitKutusu(MesajActivity a) {
     super(a);
@@ -31,8 +34,18 @@ final class KayitKutusu extends View {
   /** Dolgun çöp kutusu; dokununca kapağı açılır. */
   private void bin(Canvas c, float x, float y, int color) {
     lid += ((onBin ? 1 : 0) - lid) * .3f;
+    float open = lid, shake = 0, grow = 1;
+    if (binning > 0) {
+      float t = SystemClock.uptimeMillis() - binning;
+      open = Math.min(1, t / 150) - Math.max(0, Math.min(1, (t - 560) / 90));
+      open *= 1.5f;
+      if (t > 620) shake = (float) Math.sin((t - 620) / 28.0) * Math.max(0, 1 - (t - 620) / 220) * 14;
+      grow = 1 + .35f * Math.min(1, t / 150) - .35f * Math.max(0, Math.min(1, (t - 700) / 150));
+    }
     c.save();
     c.translate(x * u, y * u);
+    c.scale(grow, grow);
+    c.rotate(shake);
     p.setStyle(Paint.Style.FILL);
     p.setColor(color);
     r.set(-7.5f * u, -4.5f * u, 7.5f * u, 11 * u);
@@ -45,8 +58,8 @@ final class KayitKutusu extends View {
       r.set((i * 4.2f - .9f) * u, -1 * u, (i * 4.2f + .9f) * u, 7.5f * u);
       c.drawRoundRect(r, u, u, p);
     }
-    c.rotate(-24 * lid, -9 * u, -7 * u);
-    c.translate(0, -2 * lid * u);
+    c.rotate(-24 * open, -9 * u, -7 * u);
+    c.translate(0, -2 * open * u);
     p.setColor(color);
     r.set(-10 * u, -8.5f * u, 10 * u, -6 * u);
     c.drawRoundRect(r, 1.3f * u, 1.3f * u, p);
@@ -58,6 +71,7 @@ final class KayitKutusu extends View {
   @Override protected void onDraw(Canvas c) {
     Kayit kayit = a.kayit;
     if (kayit == null) return;
+    if (binning > 0 && binned != kayit) binning = 0;
     float w = getWidth() / u;
     int surf = a.ui.surf, accent = a.ui.accent;
     boolean dark = Color.luminance(surf) < .2f;
@@ -70,6 +84,10 @@ final class KayitKutusu extends View {
     round(c, 10, 10, w - 10, 70, 30);
 
     bin(c, 40, 40, accent);
+    if (binning > 0) {
+      gather(c, w, accent, ink);
+      return;
+    }
 
     p.setStyle(Paint.Style.FILL);
     p.setColor(0xFFFF3B5C);
@@ -143,12 +161,69 @@ final class KayitKutusu extends View {
     postInvalidateOnAnimation();
   }
 
+  /** Ses dalgaları ve süre sırayla kavis çizip kutuya atlar. */
+  private void gather(Canvas c, float w, int accent, int ink) {
+    float t = SystemClock.uptimeMillis() - binning;
+    List<Integer> amps = a.amps;
+    float left = 118, right = w - 114, step = 5.2f;
+    int count = (int) ((right - left) / step);
+    p.setStyle(Paint.Style.FILL);
+    for (int i = count; i >= 0; i--) {
+      int at = amps.size() - 1 - i;
+      float v = i == 0 ? level : at >= 0 ? amps.get(at) / 99f : 0;
+      float q = Math.max(0, Math.min(1, (t - 40 - (count - i) * 5) / 330));
+      if (q >= 1) continue;
+      float e = q * q;
+      float x = right - step * i, h = (3.2f + v * 34) * (1 - .85f * q);
+      float px = x + (40 - x) * e, py = 40 - (float) Math.sin(q * Math.PI) * (26 + (i % 4) * 5) + e * -4;
+      p.setColor(accent);
+      round(c, px, py - h / 2, px + 3 + q * 2, py + h / 2, 2.5f);
+    }
+    float q = Math.max(0, Math.min(1, (t - 180) / 340));
+    if (q < 1) {
+      c.save();
+      float x = 77 + (30 - 77) * q * q, y = 45 - (float) Math.sin(q * Math.PI) * 30;
+      c.scale(1 - .8f * q, 1 - .8f * q, x * u, y * u);
+      c.rotate(-220 * q, x * u, y * u);
+      p.setTypeface(a.ui.bold);
+      p.setTextSize(14.5f * u);
+      p.setColor(ink);
+      c.drawText(MesajActivity.length(a.kayit.millis()), x * u, y * u, p);
+      c.restore();
+    }
+    p.setColor(accent);
+    p.setAlpha((int) (255 * Math.max(0, 1 - t / 200)));
+    c.drawCircle((w - 40) * u, 40 * u, 23 * u * Math.max(0, 1 - t / 260), p);
+    if (t > 620 && t < 880) {
+      float k = (t - 620) / 260;
+      for (int i = 0; i < 7; i++) {
+        double an = Math.PI + i * Math.PI / 6;
+        p.setColor(accent);
+        p.setAlpha((int) (255 * (1 - k)));
+        c.drawCircle((40 + (float) Math.cos(an) * (12 + 18 * k)) * u, (32 + (float) Math.sin(an) * (12 + 18 * k)) * u, (3 - 2 * k) * u, p);
+      }
+    }
+    if (t < 900) postInvalidateOnAnimation();
+    else {
+      binning = 0;
+      a.finishRecord(false);
+    }
+  }
+
   @Override public boolean onTouchEvent(MotionEvent e) {
+    if (binning > 0 && binned == a.kayit) return true;
     float x = e.getX() / u, w = getWidth() / u;
     int act = e.getActionMasked();
     onBin = x < 62 && (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE);
     if (act != MotionEvent.ACTION_UP || a.kayit == null) return true;
-    if (x < 62) a.finishRecord(false);
+    if (x < 62) {
+      level = live;
+      a.kayit.pause(true);
+      binned = a.kayit;
+      binning = SystemClock.uptimeMillis();
+      a.buzz();
+      invalidate();
+    }
     else if (x > w - 66) a.finishRecord(true);
     else if (x > w - 116) { a.kayit.pause(!a.kayit.paused()); invalidate(); }
     return true;

@@ -36,7 +36,7 @@ final class Bulanik {
     if (n == 0) blur = 0;
     if (n == level) return;
     level = n;
-    if (n > 0 && steps[n] == null) steps[n] = RenderEffect.createBlurEffect(n * .15f * u, n * .34f * u, Shader.TileMode.CLAMP);
+    if (n > 0 && steps[n] == null) steps[n] = RenderEffect.createBlurEffect(.01f, n * .38f * u, Shader.TileMode.CLAMP);
     list.setRenderEffect(n == 0 ? null : steps[n]);
   }
 }

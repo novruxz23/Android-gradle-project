@@ -14,6 +14,7 @@ final class Arti extends View {
   private final Paint p = new Paint(1);
   private final Runnable full, brief;
   private ValueAnimator fill;
+  java.util.function.Consumer<MotionEvent> drag; // menü açıldıktan sonra parmak gezdirme
   private float progress;
   private boolean done;
 
@@ -61,8 +62,10 @@ final class Arti extends View {
         }
       });
       fill.start();
+    } else if (e.getAction() == MotionEvent.ACTION_MOVE && done) {
+      if (drag != null) drag.accept(e);
     } else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
-      if (done) return true;
+      if (done) { if (drag != null) drag.accept(e); return true; }
       reset();
       if (e.getAction() == MotionEvent.ACTION_UP) {
         setRotation(-18);

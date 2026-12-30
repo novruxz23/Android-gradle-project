@@ -155,8 +155,7 @@ final class Paneller {
     String when = new SimpleDateFormat("EEE HH:mm", new Locale("tr")).format(new Date(m.optLong("ts")));
     TextView head = ui.center(when, 12, Ui.alpha(ui.fg, .65f), ui.semi);
     box.addView(head, -1, px(34));
-    String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : m.has("lat") ? "📍 Konum" : text;
-    row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.cancel(); a.reply = preview; if (m.has("img") || m.has("stk")) a.replyTs = m.optLong("ts"); a.quoteBar(own ? "Sen" : a.peerName(), preview); });
+    row(box, "Yanıtla", Ui.I_REPLY, ui.fg, () -> { a.close(); a.replyTo(index, false); });
     if (plain) row(box, "Kopyala", Ui.I_COPY, ui.fg, () -> {
       a.close();
       ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("mesaj", text));
@@ -175,6 +174,7 @@ final class Paneller {
         if (!sure[0]) { sure[0] = true; label[0].setText("Emin misin? Tekrar dokun"); return; }
         a.close(); a.cancel();
         int[] run = a.albumRun(index); // albümün bütün fotoğrafları birlikte geri alınır
+        for (int i = run == null ? index : run[0]; i < (run == null ? index + 1 : run[0] + run[1]); i++) Cop.take(a, a.bubbleAt(i));
         if (run == null) a.erase(index);
         else for (int i = run[0] + run[1] - 1; i >= run[0]; i--) a.erase(i);
         a.render();
@@ -266,15 +266,23 @@ final class Paneller {
     return t;
   }
 
+  private final List<LinearLayout> pills = new ArrayList<>();
+  private Runnable[] pillActs;
+  private int hot = -1;
+
   void plus() {
     a.screen(0x8C4A1030);
     keyboardAway();
     a.blur(true);
+    pills.clear();
+    hot = -1;
+    a.overlay.setOnClickListener(v -> plusClose(null));
     String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}, {Ui.I_PIN, "Canlı konum", "Hareket ettikçe güncellenir"}};
     Runnable[] act = {() -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
         a::location,
         () -> choose("📍", "Canlı konum", "Ne kadar süre paylaşılsın?",
             new String[]{"⏱️  15 dakika", "🕐  1 saat", "🌙  8 saat"}, w -> a.location(new int[]{15, 60, 480}[w]))};
+    pillActs = act;
     for (int i = 0; i < 3; i++) {
       Runnable r = act[i];
       LinearLayout pill = new LinearLayout(a);
@@ -290,13 +298,69 @@ final class Paneller {
       tx.addView(ui.label(rows[i][1], 16, ui.fg, ui.bold));
       tx.addView(ui.label(rows[i][2], 12, Ui.alpha(ui.fg, .65f), ui.medium), Ui.lp(-2, -2, 0, px(3), 0, 0));
       pill.addView(tx, Ui.lp(-2, -2, px(12), 0, 0, 0));
-      Ui.press(pill);
-      pill.setOnClickListener(v -> { a.close(); r.run(); });
+      pills.add(pill);
+      pill.setOnClickListener(v -> plusClose(r));
+      pill.setOnTouchListener((v, e) -> { plusTouch(e); return true; });
       FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(236), px(74), Gravity.BOTTOM | Gravity.RIGHT);
       l.setMargins(0, 0, px(14), px(256 - i * 86));
       a.overlay.addView(pill, l);
       ui.enter(pill, 40, 30, .6f, 380, (2 - i) * 70);
     }
+  }
+
+  /** Parmak gezerken altındaki seçenek öne çıkar; bırakınca açılır. */
+  void plusTouch(android.view.MotionEvent e) {
+    if (a.overlay == null || pills.isEmpty() || pills.get(0).getParent() != a.overlay) return;
+    int act = e.getActionMasked(), found = -1;
+    int[] at = new int[2];
+    for (int i = 0; i < pills.size(); i++) {
+      View v = pills.get(i);
+      v.getLocationOnScreen(at);
+      float x = e.getRawX() - at[0] + v.getTranslationX() - (hot == i ? -px(16) : 0), y = e.getRawY() - at[1];
+      if (x > -px(20) && x < v.getWidth() + px(20) && y > -px(6) && y < v.getHeight() + px(6)) found = i;
+    }
+    if (act == android.view.MotionEvent.ACTION_UP) {
+      if (found >= 0) plusClose(pillActs[found]); else light(-1);
+    } else light(act == android.view.MotionEvent.ACTION_CANCEL ? -1 : found);
+  }
+
+  private void light(int n) {
+    if (n == hot) return;
+    hot = n;
+    for (int i = 0; i < pills.size(); i++) {
+      LinearLayout v = pills.get(i);
+      boolean on = i == n;
+      GradientDrawable g = card(99);
+      if (on) { g = ui.grad(99, Ui.mix(ui.surf, ui.accent, .18f), Ui.mix(ui.surf, ui.accent, .5f)); g.setStroke(px(3), ui.accent); }
+      v.setBackground(g);
+      v.animate().scaleX(on ? 1.1f : n < 0 ? 1 : .94f).scaleY(on ? 1.1f : n < 0 ? 1 : .94f).translationX(on ? -px(16) : 0).setStartDelay(0)
+          .setDuration(260).setInterpolator(Ui.spring()).start();
+      v.getChildAt(0).animate().rotationBy(on ? 360 : 0).setDuration(420).start();
+    }
+    if (n >= 0) pills.get(n).performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+  }
+
+  boolean plusOpen() { return a.overlay != null && !pills.isEmpty() && pills.get(0).getParent() == a.overlay; }
+
+  /** Kapanış: seçenekler sırayla yana kayıp gider. */
+  void plusClose(Runnable then) {
+    if (!plusOpen()) return;
+    for (int i = 0; i < pills.size(); i++) {
+      View v = pills.get(i);
+      v.setOnTouchListener(null);
+      v.setClickable(false);
+      v.animate().translationX(px(270)).translationY(px(24)).alpha(0).scaleX(.7f).scaleY(.7f).setStartDelay((2 - i) * 45).setDuration(220)
+          .setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
+    }
+    List<LinearLayout> mine = new ArrayList<>(pills);
+    pills.clear();
+    View layer = a.overlay;
+    a.blur(false);
+    a.handler.postDelayed(() -> {
+      if (a.overlay != layer) return;
+      a.close();
+      if (then != null) then.run();
+    }, 320);
   }
 
   /* ---- alt sayfa iskeleti ---- */
@@ -330,6 +394,37 @@ final class Paneller {
     if (animate) Ui.ready(sc, () -> {
       sc.setTranslationY(sc.getHeight());
       sc.animate().translationY(0).setDuration(480).setInterpolator(new android.view.animation.PathInterpolator(.18f, 1.05f, .3f, 1)).start();
+      Hareket.follow(sc, 480);
+    });
+    return col;
+  }
+
+  /** Ekranın ortasında beliren pencere. */
+  private LinearLayout popup() {
+    a.screen(0x8C4A1030);
+    keyboardAway();
+    ScrollView sc = new ScrollView(a);
+    sc.setClickable(true);
+    sc.setVerticalScrollBarEnabled(false);
+    GradientDrawable bg = ui.grad(34, Ui.mix(ui.surf, ui.accent, .2f), soft(.2f));
+    bg.setStroke(px(2), Ui.mix(ui.surf, Color.WHITE, .7f));
+    sc.setBackground(bg);
+    sc.setClipToOutline(true);
+    sc.setElevation(px(16));
+    LinearLayout col = new LinearLayout(a);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setGravity(Gravity.CENTER_HORIZONTAL);
+    col.setPadding(px(20), px(24), px(20), px(20));
+    sc.addView(col);
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+    l.setMargins(px(28), px(40), px(28), px(40));
+    a.overlay.addView(sc, l);
+    a.blur(true);
+    sc.setAlpha(0);
+    Ui.ready(sc, () -> {
+      sc.setScaleX(.7f); sc.setScaleY(.7f); sc.setTranslationY(px(60));
+      sc.animate().alpha(1).scaleX(1).scaleY(1).translationY(0).setDuration(520).setInterpolator(Ui.spring()).start();
+      Hareket.follow(sc, 520);
     });
     return col;
   }
@@ -457,7 +552,7 @@ final class Paneller {
 
   /* ---- ilk giriş: önce ad, sonra fotoğraf ---- */
   void welcome() {
-    LinearLayout col = sheet();
+    LinearLayout col = popup();
     title(col, "Hoş geldin", "Sohbette görünecek adını yaz.");
     EditText name = ui.field("Adın");
     name.setGravity(Gravity.CENTER);
@@ -476,7 +571,7 @@ final class Paneller {
   }
 
   void welcomePhoto() {
-    LinearLayout col = sheet();
+    LinearLayout col = popup();
     a.welcoming = true; // sheet() önceki pencereyi kapatırken bayrağı sıfırlar
     SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
     Bitmap me = a.round();
@@ -542,6 +637,16 @@ final class Paneller {
     Bitmap me = a.round();
     android.graphics.drawable.Drawable empty = ui.pill(Ui.mix(ui.surf, ui.accent, .3f), 99, 0);
 
+    // kime: kendime mi, sevgilime mi
+    boolean[] theirs = {false};
+    Bitmap them = a.peerRound();
+    LinearLayout whom = new LinearLayout(a);
+    whom.setBackground(ui.pill(soft(.5f), 99, 0));
+    whom.setPadding(px(4), px(4), px(4), px(4));
+    TextView[] tabs = {ui.center("Benim çerçevem", 14, ui.fg, ui.bold), ui.center("Sevgilim için 💝", 14, ui.fg, ui.bold)};
+    for (TextView tab : tabs) whom.addView(tab, new LinearLayout.LayoutParams(0, px(40), 1));
+    col.addView(whom, Ui.lp(-1, -2, 0, px(10), 0, 0));
+
     // sahne: bulanık sohbet üstünde büyük fotoğraf
     FrameLayout stage = new FrameLayout(a);
     stage.setClipToOutline(true);
@@ -573,10 +678,11 @@ final class Paneller {
     int cell = (a.root.getWidth() - px(36)) / 3 - px(8);
     View[] tiles = new View[Cerceve.NAMES.length];
     java.util.function.IntConsumer show = n -> {
-      int[] bg = {0, 0, 0xFFFFF1C2, 0xFFE6D6FF, 0xFFFFE3EC, 0, 0, 0, 0, 0xFFD6EFFF, 0xFFFFDCC7, 0xFFE6D6FF, 0, 0xFFD6EFFF, 0xFFFFF1C2, 0, 0xFFE6D6FF};
+      int[] bg = {0, 0, 0xFFFFF1C2, 0xFFE6D6FF, 0xFFFFE3EC, 0, 0, 0, 0, 0xFFD6EFFF, 0xFFFFDCC7, 0xFFE6D6FF, 0, 0xFFD6EFFF, 0xFFFFF1C2, 0, 0xFFE6D6FF,
+          0xFFF3DCEB, 0xFFFFC9E0, 0, 0xFFFFE3EC, 0xFFFFD6E8, 0xFFCFE3FF, 0xFFFFD5DA, 0, 0xFFC9D6EE, 0xFFFFF1C2};
       stage.setBackground(ui.pill(bg[n] == 0 || ui.dark ? soft(.45f) : bg[n], 26, 0));
       big.removeAllViews();
-      FrameLayout face = Cerceve.around(a, me, empty, px(104), n);
+      FrameLayout face = Cerceve.around(a, theirs[0] ? them : me, empty, px(104), n);
       big.addView(face, new FrameLayout.LayoutParams(Cerceve.side(px(104)), Cerceve.side(px(104)), Gravity.CENTER));
       ui.enter(face, 0, 0, .7f, 450, 0);
       for (int i = 0; i < tiles.length; i++) {
@@ -596,7 +702,10 @@ final class Paneller {
       tiles[n] = tile;
       Ui.press(tile);
       tile.setOnClickListener(v -> {
-        sp.edit().putInt("frame", n).apply();
+        if (theirs[0]) {
+          sp.edit().putInt("giftFrame", n).putLong("giftTs", System.currentTimeMillis()).apply();
+          a.say("Sevgiline gönderildi 💝");
+        } else sp.edit().putInt("frame", n).apply();
         a.publishProfile();
         a.header();
         show.accept(n);
@@ -608,7 +717,25 @@ final class Paneller {
       grid.addView(tile, l);
       ui.enter(tile, 0, 24, .7f, 420, Math.min(k, 9) * 40);
     }
-    show.accept(Math.max(0, Math.min(Cerceve.NAMES.length - 1, sp.getInt("frame", 0))));
+    java.util.function.Consumer<Boolean> choose = other -> {
+      theirs[0] = other;
+      for (int i = 0; i < 2; i++) {
+        boolean on = (i == 1) == other;
+        tabs[i].setTextColor(on ? Color.WHITE : ui.fg);
+        tabs[i].setBackground(on ? ui.pill(ui.accent, 99, 0) : null);
+      }
+      for (View tile : tiles) {
+        FrameLayout box = (FrameLayout) ((LinearLayout) tile).getChildAt(0);
+        if (box.getChildAt(0) instanceof ImageView) ((ImageView) box.getChildAt(0)).setImageBitmap(other ? them : me);
+      }
+      JSONObject p = a.sync == null ? null : a.sync.peerProfile();
+      int now = !other ? sp.getInt("frame", 0) : p != null ? p.optInt("frame") : sp.getInt("giftFrame", 0);
+      who.setText(other ? a.peerName() : sp.getString("name", ""));
+      show.accept(Math.max(0, Math.min(Cerceve.NAMES.length - 1, now)));
+    };
+    tabs[0].setOnClickListener(v -> choose.accept(false));
+    tabs[1].setOnClickListener(v -> choose.accept(true));
+    choose.accept(false);
     col.addView(grid, -2, -2);
     TextView ok = ui.primary("Tamam");
     ok.setOnClickListener(v -> a.close());
@@ -623,86 +750,119 @@ final class Paneller {
       {"🎉 Eğlence", "🔥 ✨ 🎉 🎀 ⭐ 🍓 🧸 🌈 🎈 🎂 🍫 🍭 🧁 ☕ 🎁 💎 👑 🦄"},
       {"🌸 Doğa", "🌸 🌹 🌷 🌻 🍀 🦋 🐱 🐶 🐰 🐼 🐻 🦊 🐥 🌙 ☀️ 🌊"}};
 
-  /** Parlak, beyaz kenarlı zemin; seçiliyse vurgu renginde. */
-  private GradientDrawable glossy(float radius, boolean on) {
-    GradientDrawable g = on ? ui.grad(radius, Ui.mix(ui.accent, Color.WHITE, .35f), ui.accent)
-        : ui.grad(radius, Ui.mix(ui.surf, Color.WHITE, Color.luminance(ui.surf) < .2f ? .1f : .75f), Ui.mix(ui.surf, ui.accent, .14f));
-    g.setStroke(px(1.6f), on ? 0xCCFFFFFF : Ui.mix(ui.surf, ui.accent, .4f));
-    return g;
+  private GradientDrawable flat(int color, float radius) { return ui.pill(color, radius, 0); }
+
+  private void pop(View v) {
+    v.setScaleX(1.6f);
+    v.setScaleY(1.6f);
+    v.animate().scaleX(1).scaleY(1).setStartDelay(0).setDuration(340).setInterpolator(Ui.spring()).start();
   }
 
-  /** Kalp atışı gibi büyüyüp küçülür; görünüm kapanınca durur. */
-  private void beat(View v, long delay) {
-    android.animation.ObjectAnimator o = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
-        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1, 1.12f, 1, 1.08f, 1),
-        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1, 1.12f, 1, 1.08f, 1));
-    o.setDuration(1400);
-    o.setStartDelay(600 + delay);
-    o.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-    v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-      @Override public void onViewAttachedToWindow(View x) { o.start(); }
-      @Override public void onViewDetachedFromWindow(View x) { o.cancel(); }
-    });
-    if (v.isAttachedToWindow()) o.start();
-  }
-
+  /** Tepki seçimi: arkada bulanık sohbet, ortada gerçek mesajdaki gibi önizleme, altta sade çekmece. */
   void emojis() {
-    LinearLayout col = sheet();
+    a.screen(0x8A12060C);
+    keyboardAway();
+    a.blur(true);
+    a.overlay.setOnClickListener(null);
     android.content.SharedPreferences sp = a.getSharedPreferences("mesaj", 0);
-    TextView badge = ui.center("💞", 34, Color.BLACK, ui.bold);
-    badge.setBackground(glossy(99, false));
-    badge.setElevation(px(8));
-    col.addView(badge, Ui.lp(px(74), px(74), 0, 0, 0, 0));
-    beat(badge, 0);
-    title(col, "Tepki emojileri", "Sana özel tepkiler 💕");
-    int[] target = {7}; // 0..6 hızlı tepki, 7 çift dokunma
+    boolean night = Color.luminance(ui.surf) < .2f;
+    int paper = night ? ui.surf : Color.WHITE, faint = Ui.alpha(ui.fg, .07f);
+    int[] target = {0}; // 0..6 hızlı tepki, 7 çift dokunma
 
-    LinearLayout preview = new LinearLayout(a);
-    preview.setOrientation(LinearLayout.VERTICAL);
-    preview.setGravity(Gravity.CENTER_HORIZONTAL);
-    GradientDrawable stage = ui.grad(30, Ui.mix(ui.surf, ui.accent, .1f), Ui.mix(ui.surf, ui.accent, .34f));
-    stage.setStroke(px(2), Color.WHITE);
-    preview.setBackground(stage);
-    preview.setElevation(px(5));
-    preview.setPadding(px(10), px(14), px(10), px(12));
+    LinearLayout all = new LinearLayout(a);
+    all.setOrientation(LinearLayout.VERTICAL);
+    a.overlay.addView(all, -1, -1);
+
+    FrameLayout top = new FrameLayout(a);
+    all.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
+    TextView done = ui.center("Bitti", 15, Color.WHITE, ui.bold);
+    done.setBackground(flat(0x33FFFFFF, 99));
+    done.setOnClickListener(v -> a.close());
+    Ui.press(done);
+    FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(px(72), px(38), Gravity.TOP | Gravity.RIGHT);
+    dl.setMargins(0, px(14), px(14), 0);
+    top.addView(done, dl);
+
+    LinearLayout scene = new LinearLayout(a);
+    scene.setOrientation(LinearLayout.VERTICAL);
+    scene.setClipChildren(false);
+    scene.setPadding(px(14), 0, px(14), 0);
+    top.addView(scene, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL));
     LinearLayout bar = new LinearLayout(a);
     bar.setGravity(Gravity.CENTER);
-    bar.setBackground(glossy(99, false));
-    bar.setElevation(px(6));
-    bar.setPadding(px(6), px(6), px(6), px(6));
+    bar.setBackground(flat(paper, 99));
+    bar.setElevation(px(10));
+    bar.setPadding(px(5), px(5), px(5), px(5));
     TextView[] slots = new TextView[8];
     for (int i = 0; i < 7; i++) {
-      slots[i] = ui.center("", 23, Color.BLACK, Typeface.DEFAULT);
-      bar.addView(slots[i], px(40), px(42));
+      slots[i] = ui.center("", 24, Color.BLACK, Typeface.DEFAULT);
+      bar.addView(slots[i], px(42), px(42));
     }
-    preview.addView(bar, -2, -2);
-    LinearLayout bubble = new LinearLayout(a);
-    bubble.setGravity(Gravity.CENTER_VERTICAL);
-    TextView sample = ui.label("Seni çok seviyorum 💕", 15, Color.WHITE, ui.semi);
-    sample.setBackground(glossy(22, true));
-    sample.setElevation(px(4));
-    sample.setPadding(px(16), px(12), px(16), px(12));
-    bubble.addView(sample, -2, -2);
-    slots[7] = ui.center("", 22, Color.BLACK, Typeface.DEFAULT);
-    bubble.addView(slots[7], Ui.lp(px(46), px(46), px(6), 0, 0, 0));
-    preview.addView(bubble, Ui.lp(-2, -2, 0, px(12), 0, 0));
-    TextView hint = ui.center("", 12.5f, Ui.alpha(ui.fg, .7f), ui.semi);
-    preview.addView(hint, Ui.lp(-1, -2, 0, px(8), 0, 0));
-    col.addView(preview, Ui.lp(-1, -2, 0, px(14), 0, 0));
+    scene.addView(bar, -2, -2);
+    FrameLayout msg = new FrameLayout(a);
+    msg.setClipChildren(false);
+    TextView sample = ui.label("Seni çok seviyorum 💕", 16.5f, Color.WHITE, ui.semi);
+    sample.setBackground(flat(ui.accent, 22));
+    sample.setPadding(px(16), px(11), px(16), px(11));
+    FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2);
+    sl.bottomMargin = px(22);
+    msg.addView(sample, sl);
+    slots[7] = ui.center("", 19, Color.BLACK, Typeface.DEFAULT);
+    slots[7].setElevation(px(3));
+    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(px(44), px(34), Gravity.BOTTOM | Gravity.RIGHT);
+    cl.rightMargin = px(10);
+    cl.bottomMargin = px(2);
+    msg.addView(slots[7], cl);
+    LinearLayout.LayoutParams ml = Ui.lp(-2, -2, 0, px(10), 0, 0);
+    scene.addView(msg, ml);
+    TextView hint = ui.label("", 13, 0xCCFFFFFF, ui.semi);
+    scene.addView(hint, Ui.lp(-2, -2, px(6), px(8), 0, 0));
+
+    LinearLayout drawer = new LinearLayout(a);
+    drawer.setOrientation(LinearLayout.VERTICAL);
+    drawer.setClickable(true);
+    GradientDrawable sheetBg = new GradientDrawable();
+    sheetBg.setColor(paper);
+    float r = px(28);
+    sheetBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+    drawer.setBackground(sheetBg);
+    drawer.setElevation(px(20));
+    int tallest = Math.round(a.root.getHeight() * .56f);
+    all.addView(drawer, new LinearLayout.LayoutParams(-1, tallest));
+    all.addOnLayoutChangeListener((v, l, t, right, b, ol, ot, or, ob) -> { // klavye açılınca çekmece sığsın
+      int h = Math.min(tallest, b - t);
+      if (drawer.getLayoutParams().height != h) {
+        drawer.getLayoutParams().height = h;
+        drawer.post(drawer::requestLayout);
+      }
+    });
+
+    LinearLayout tabs = new LinearLayout(a);
+    tabs.setPadding(px(10), px(10), px(10), 0);
+    drawer.addView(tabs, -1, -2);
+    ScrollView sc = new ScrollView(a);
+    sc.setVerticalScrollBarEnabled(false);
+    drawer.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+    LinearLayout body = new LinearLayout(a);
+    body.setOrientation(LinearLayout.VERTICAL);
+    body.setPadding(px(10), px(6), px(10), px(18));
+    sc.addView(body);
 
     Runnable paint = () -> {
       String[] q = a.quick();
-      for (int i = 0; i < 8; i++) {
-        slots[i].setText(i < 7 ? q[i] : sp.getString("dbl", "💗"));
-        slots[i].setBackground(target[0] == i ? glossy(99, true) : i == 7 ? glossy(99, false) : null);
-        slots[i].setElevation(target[0] == i ? px(6) : 0);
+      for (int i = 0; i < 7; i++) {
+        slots[i].setText(q[i]);
+        slots[i].setBackground(target[0] == i ? flat(Ui.alpha(ui.accent, .22f), 99) : null);
       }
-      hint.setText(target[0] == 7 ? "Çift dokunma tepkisini seçiyorsun, aşağıdan bir emoji seç"
-          : (target[0] + 1) + ". hızlı tepkiyi seçiyorsun, aşağıdan bir emoji seç");
+      slots[7].setText(sp.getString("dbl", "💗"));
+      GradientDrawable chip = flat(paper, 99);
+      chip.setStroke(px(target[0] == 7 ? 2.5f : 1), target[0] == 7 ? ui.accent : Ui.alpha(ui.fg, .12f));
+      slots[7].setBackground(chip);
+      hint.setText(target[0] == 7 ? "Çift dokununca bu tepki gider" : (target[0] + 1) + ". tepkiyi değiştiriyorsun");
     };
     for (int i = 0; i < 8; i++) {
       int n = i;
-      slots[i].setOnClickListener(v -> { target[0] = n; paint.run(); });
+      slots[i].setOnClickListener(v -> { target[0] = n; paint.run(); pop(v); });
     }
     java.util.function.Consumer<String> assign = em -> {
       int at = target[0];
@@ -714,62 +874,59 @@ final class Paneller {
         if (at < 6) target[0] = at + 1;
       }
       paint.run();
-      slots[at].setScaleX(1.5f);
-      slots[at].setScaleY(1.5f);
-      slots[at].animate().scaleX(1).scaleY(1).setStartDelay(0).setDuration(300).setInterpolator(Ui.spring()).start();
+      pop(slots[at]);
     };
 
-    LinearLayout tabs = new LinearLayout(a);
-    HorizontalScrollView tabScroll = new HorizontalScrollView(a);
-    tabScroll.setHorizontalScrollBarEnabled(false);
-    tabScroll.addView(tabs);
-    col.addView(tabScroll, Ui.lp(-1, -2, 0, px(14), 0, 0));
     GridLayout grid = new GridLayout(a);
-    grid.setColumnCount(6);
-    col.addView(grid, Ui.lp(-2, -2, 0, px(10), 0, 0));
-    TextView[] names = new TextView[CATS.length];
+    grid.setColumnCount(7);
+    int cell = (a.root.getWidth() - px(20)) / 7;
+    body.addView(grid, -2, -2);
+    LinearLayout[] names = new LinearLayout[CATS.length];
     java.util.function.IntConsumer show = cat -> {
       for (int i = 0; i < names.length; i++) {
-        names[i].setTextColor(i == cat ? Color.WHITE : ui.fg);
-        names[i].setBackground(glossy(99, i == cat));
+        names[i].getChildAt(0).setAlpha(i == cat ? 1 : .45f);
+        names[i].getChildAt(1).animate().scaleX(i == cat ? 1 : 0).setDuration(220).start();
       }
       grid.removeAllViews();
       String[] list = CATS[cat][1].split(" ");
       for (int k = 0; k < list.length; k++) {
         String em = list[k];
-        TextView t = ui.center(em, 26, Color.BLACK, Typeface.DEFAULT);
-        t.setBackground(glossy(18, false));
-        t.setElevation(px(3));
+        TextView t = ui.center(em, 28, Color.BLACK, Typeface.DEFAULT);
         Ui.press(t);
         t.setOnClickListener(v -> assign.accept(em));
         GridLayout.LayoutParams l = new GridLayout.LayoutParams();
-        l.width = l.height = px(48);
-        l.setMargins(px(3), px(3), px(3), px(3));
+        l.width = cell;
+        l.height = px(50);
         grid.addView(t, l);
-        ui.enter(t, 0, 10, .4f, 350, k * 18);
+        ui.enter(t, 0, 8, .6f, 280, (k % 7) * 22 + (k / 7) * 34);
       }
     };
     for (int i = 0; i < CATS.length; i++) {
       int n = i;
-      names[i] = ui.center(CATS[i][0], 14, ui.fg, ui.bold);
-      names[i].setPadding(px(15), px(10), px(15), px(10));
-      names[i].setOnClickListener(v -> show.accept(n));
-      tabs.addView(names[i], Ui.lp(-2, -2, 0, 0, px(8), 0));
+      LinearLayout tab = new LinearLayout(a);
+      tab.setOrientation(LinearLayout.VERTICAL);
+      tab.setGravity(Gravity.CENTER_HORIZONTAL);
+      tab.addView(ui.center(CATS[i][0].substring(0, CATS[i][0].indexOf(' ')), 21, Color.BLACK, Typeface.DEFAULT), px(48), px(34));
+      View line = new View(a);
+      line.setBackground(flat(ui.accent, 99));
+      tab.addView(line, px(24), px(3));
+      tab.setOnClickListener(v -> show.accept(n));
+      names[i] = tab;
+      tabs.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     LinearLayout own = new LinearLayout(a);
+    own.setGravity(Gravity.CENTER_VERTICAL);
     EditText input = new EditText(a);
-    input.setHint("Kendi emojini yaz");
+    input.setHint("Başka emoji yaz…");
     input.setSingleLine();
     input.setTextSize(0, 15 * ui.u);
     input.setTextColor(ui.fg);
-    input.setHintTextColor(Ui.alpha(ui.fg, .5f));
-    input.setBackground(glossy(99, false));
-    input.setPadding(px(14), 0, px(14), 0);
-    own.addView(input, new LinearLayout.LayoutParams(0, px(46), 1));
-    TextView add = ui.center("Ekle", 14, Color.WHITE, ui.bold);
-    add.setBackground(glossy(99, true));
-    add.setElevation(px(4));
+    input.setHintTextColor(Ui.alpha(ui.fg, .45f));
+    input.setBackground(flat(faint, 99));
+    input.setPadding(px(16), 0, px(16), 0);
+    own.addView(input, new LinearLayout.LayoutParams(0, px(44), 1));
+    TextView add = ui.center("Ekle", 14.5f, ui.accent, ui.bold);
     add.setOnClickListener(v -> {
       String s = input.getText().toString().trim();
       if (s.isEmpty() || s.codePointAt(0) < 0x2190) { a.say("Bir emoji yaz"); return; }
@@ -780,53 +937,59 @@ final class Paneller {
       assign.accept(em);
       input.setText("");
     });
-    own.addView(add, Ui.lp(px(76), px(46), px(8), 0, 0, 0));
-    col.addView(own, Ui.lp(-1, -2, 0, px(10), 0, 0));
+    own.addView(add, px(58), px(44));
+    body.addView(own, Ui.lp(-1, -2, 0, px(10), 0, 0));
 
-    col.addView(ui.label("Patlama animasyonu", 14, ui.accent, ui.bold), Ui.lp(-1, -2, 0, px(16), 0, px(8)));
-    GridLayout effects = new GridLayout(a); // bütün patlamalar üçlü ızgarada
-    effects.setColumnCount(3);
-    col.addView(effects, -2, -2);
+    body.addView(ui.label("Patlama animasyonu", 13, Ui.alpha(ui.fg, .55f), ui.bold), Ui.lp(-1, -2, px(6), px(18), 0, px(8)));
+    HorizontalScrollView side = new HorizontalScrollView(a);
+    side.setHorizontalScrollBarEnabled(false);
+    LinearLayout effects = new LinearLayout(a);
+    side.addView(effects);
+    body.addView(side, -1, -2);
     TextView[] cards = new TextView[Patlama.FX.length];
     Runnable mark = () -> {
       for (int i = 0; i < cards.length; i++) {
         boolean on = Patlama.FX[i][0].equals(Patlama.chosen(a));
-        String[] fx = Patlama.FX[i];
-        android.text.SpannableString face = new android.text.SpannableString(fx[1] + "\n" + fx[2] + (on ? " ✓" : ""));
-        face.setSpan(new android.text.style.RelativeSizeSpan(2.1f), 0, fx[1].length(), 0);
-        cards[i].setText(face);
         cards[i].setTextColor(on ? Color.WHITE : ui.fg);
-        cards[i].setBackground(glossy(24, on));
+        cards[i].setBackground(flat(on ? ui.accent : faint, 99));
       }
     };
     for (int i = 0; i < cards.length; i++) {
       String[] fx = Patlama.FX[i];
-      cards[i] = ui.center("", 12.5f, ui.fg, ui.bold);
-      cards[i].setElevation(px(4));
+      cards[i] = ui.center(fx[1] + "  " + fx[2], 13.5f, ui.fg, ui.semi);
+      cards[i].setPadding(px(15), 0, px(15), 0);
       Ui.press(cards[i]);
       cards[i].setOnClickListener(v -> {
         sp.edit().putString("boom", fx[0]).apply();
         mark.run();
-        float[] at = a.inRoot(v, v.getWidth() / 2f, -px(40));
+        float[] at = a.inRoot(sample, sample.getWidth() / 2f, sample.getHeight() / 2f);
         Patlama.burst(a, at[0], at[1], sp.getString("dbl", "💗"));
       });
-      GridLayout.LayoutParams l = new GridLayout.LayoutParams();
-      l.width = px(108);
-      l.height = px(96);
-      l.setMargins(px(5), px(5), px(5), px(5));
-      effects.addView(cards[i], l);
-      ui.enter(cards[i], 0, 18, .7f, 420, i * 35);
+      effects.addView(cards[i], Ui.lp(-2, px(40), 0, 0, px(8), 0));
     }
-    col.addView(link("Varsayılana dön", () -> {
+    TextView reset = ui.center("Varsayılana dön", 13.5f, Ui.alpha(ui.fg, .55f), ui.semi);
+    reset.setPadding(0, px(14), 0, px(2));
+    reset.setOnClickListener(v -> {
       sp.edit().remove("quick").remove("dbl").remove("boom").apply();
-      target[0] = 7;
+      target[0] = 0;
       paint.run();
       mark.run();
-    }), -1, -2);
-    col.addView(link("Bitti", a::close), -1, -2);
+    });
+    body.addView(reset, -1, -2);
     paint.run();
     mark.run();
     show.accept(0);
+
+    scene.setAlpha(0);
+    drawer.setTranslationY(a.root.getHeight() * .6f);
+    Ui.ready(drawer, () -> {
+      drawer.animate().translationY(0).setStartDelay(0).setDuration(440)
+          .setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f)).start();
+      Hareket.follow(drawer, 440);
+      scene.setAlpha(1);
+      ui.enter(bar, 0, 26, .5f, 460, 130);
+      ui.enter(msg, -40, 0, .8f, 420, 60);
+    });
   }
 
   /* ---- karşının telefonu: konum, pil ---- */
@@ -837,24 +1000,23 @@ final class Paneller {
   private String geocoded = "";
 
   void phone() {
-    a.screen(0);
+    a.screen(0x804A1030);
     keyboardAway();
-    a.overlay.setOnClickListener(null);
+    a.blur(true);
     FrameLayout page = new FrameLayout(a);
     phonePage = page;
-    page.setClickable(true);
-    page.setBackground(ui.grad(0, Ui.mix(ui.surf, ui.accent, .35f), Ui.mix(ui.surf, ui.accent, .55f)));
-    page.addView(new Hearts(a, ui, 14), -1, -1);
+    page.setOnClickListener(v -> a.close());
     LinearLayout col = new LinearLayout(a);
     col.setOrientation(LinearLayout.VERTICAL);
     col.setGravity(Gravity.CENTER_HORIZONTAL);
-    col.setPadding(px(18), px(30), px(18), px(20));
+    col.setPadding(px(18), px(14), px(18), px(14));
 
     LinearLayout box = new LinearLayout(a);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setBackground(card(34));
     box.setPadding(px(14), px(18), px(14), px(14));
-    box.setElevation(px(8));
+    box.setElevation(px(14));
+    box.setClickable(true);
     TextView title = ui.center("📍 Konum:", 24, ui.fg, ui.black);
     box.addView(title);
     place = ui.center("—", 15, ui.fg, ui.bold);
@@ -911,14 +1073,17 @@ final class Paneller {
     col.addView(x, Ui.lp(px(62), px(62), 0, px(16), 0, 0));
     ScrollView sc = new ScrollView(a);
     sc.addView(col);
-    page.addView(sc, -1, -1);
+    sc.setVerticalScrollBarEnabled(false);
+    sc.setClipChildren(false);
+    page.addView(sc, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
     a.overlay.addView(page, -1, -1);
 
     page.setAlpha(0);
     Ui.ready(page, () -> {
       page.setAlpha(1);
-      ViewAnimationUtils.createCircularReveal(page, page.getWidth() - px(30), px(30), 0,
-          (float) Math.hypot(page.getWidth(), page.getHeight())).setDuration(650).start();
+      sc.setScaleX(.75f); sc.setScaleY(.75f); sc.setTranslationY(px(70));
+      sc.animate().scaleX(1).scaleY(1).translationY(0).setDuration(520).setInterpolator(Ui.spring()).start();
+      Hareket.follow(sc, 520);
     });
     View[] parts = {title, place, bar, map, x};
     for (int i = 0; i < parts.length; i++) ui.enter(parts[i], 0, 40, .75f, 600, 250 + i * 130);

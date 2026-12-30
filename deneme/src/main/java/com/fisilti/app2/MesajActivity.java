@@ -57,6 +57,7 @@ public class MesajActivity extends Activity {
   int edit = -1;
   FrameLayout bar, recBar, stickers;
   final List<View> icons = new ArrayList<>();
+  Gezinti hover;
   static Uri shotUri;
   Kayit kayit;
   KayitKutusu kutu;
@@ -210,6 +211,11 @@ public class MesajActivity extends Activity {
     Arti more = new Arti(this, u, this::plus, () -> say("Konum ve dosya için artıya 3 saniye basılı tut"));
     place(bar, more, 336, 13, 48, 48);
     icons.add(more);
+    more.drag = e -> panels.plusTouch(e);
+    hover = new Gezinti(this);
+    hover.setElevation(px(40));
+    hover.setOutlineProvider(null);
+    root.post(() -> root.addView(hover, -1, -1));
     stickers = new FrameLayout(this);
     stickers.setVisibility(View.GONE);
     LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(360), px(176));
@@ -417,6 +423,20 @@ public class MesajActivity extends Activity {
       shownFrame = frame;
       ring.set(frame);
     }
+    pickedForMe(p);
+  }
+
+  /** Sevgilim benim için çerçeve seçtiyse uygula. */
+  private void pickedForMe(JSONObject p) {
+    JSONObject pick = p == null ? null : p.optJSONObject("forPeer");
+    if (pick == null) return;
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    long ts = pick.optLong("ts");
+    if (ts == sp.getLong("peerPickTs", 0)) return;
+    int f = Math.max(0, Math.min(Cerceve.NAMES.length - 1, pick.optInt("f")));
+    sp.edit().putLong("peerPickTs", ts).putInt("frame", f).apply();
+    publishProfile();
+    say(f == 0 ? "Sevgilin çerçeveni kaldırdı" : "Sevgilin sana " + Cerceve.NAMES[f] + " çerçevesini seçti 💝");
   }
 
   void typing(boolean on) {
@@ -477,8 +497,10 @@ public class MesajActivity extends Activity {
     File photo = new File(getFilesDir(), "avatar.jpg");
     try {
       if (photo.exists()) sync.media.put("profiles/" + sync.id, photo.getPath());
-      sync.write("profiles/" + sync.id, new JSONObject().put("name", sp.getString("name", "")).put("photo", "")
-          .put("frame", sp.getInt("frame", 0)).put("ts", System.currentTimeMillis()));
+      JSONObject me = new JSONObject().put("name", sp.getString("name", "")).put("photo", "")
+          .put("frame", sp.getInt("frame", 0)).put("ts", System.currentTimeMillis());
+      if (sp.contains("giftTs")) me.put("forPeer", new JSONObject().put("f", sp.getInt("giftFrame", 0)).put("ts", sp.getLong("giftTs", 0)));
+      sync.write("profiles/" + sync.id, me);
     } catch (JSONException e) { }
   }
 
@@ -1233,6 +1255,24 @@ public class MesajActivity extends Activity {
     return null;
   }
 
+  private boolean quiet;
+
+  /** i. mesajı yanıtla. buzzed: titreşim zaten verildi. */
+  void replyTo(int i, boolean buzzed) {
+    JSONObject m = list.optJSONObject(i);
+    if (m == null) return;
+    String preview = m.has("img") ? "Fotoğraf" : m.has("voice") ? "Sesli mesaj" : m.has("stk") ? "Çıkartma" : m.has("lat") ? "📍 Konum"
+        : m.has("gift") ? "🎁 Hediye" : m.optString("text");
+    cancel();
+    reply = preview;
+    if (m.has("img") || m.has("stk")) replyTs = m.optLong("ts");
+    quiet = buzzed;
+    quoteBar(m.optBoolean("gelen") ? peerName() : "Sen", preview);
+    quiet = false;
+    input.requestFocus();
+    input.post(() -> ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(input, 0));
+  }
+
   /** Yanıtlarken kısacık titreşim. */
   void buzz() {
     android.os.Vibrator v = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
@@ -1242,7 +1282,7 @@ public class MesajActivity extends Activity {
   }
 
   void quoteBar(String title, String body) {
-    if (!"Düzenle".equals(title)) buzz();
+    if (!quiet && !"Düzenle".equals(title)) buzz();
     rbar.removeAllViews();
     LinearLayout col2 = new LinearLayout(this);
     col2.setOrientation(LinearLayout.VERTICAL);
@@ -1371,7 +1411,7 @@ public class MesajActivity extends Activity {
         Patlama.burst(MesajActivity.this, at[0], at[1], em);
       }
     });
-    v.setOnTouchListener((x, e) -> g.onTouchEvent(e));
+    v.setOnTouchListener(new Kaydir(this, g, i));
     LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-2, -2);
     l.gravity = m.optBoolean("gelen") ? Gravity.START : Gravity.END;
     l.topMargin = px(newDay ? 20 : 4);
@@ -1411,7 +1451,7 @@ public class MesajActivity extends Activity {
     return new float[]{at[0] - base[0] + x, at[1] - base[1] + y};
   }
 
-  private Bubble bubbleAt(int index) {
+  Bubble bubbleAt(int index) {
     int n = 0;
     for (int k = 0; k < feed.getChildCount(); k++) {
       View child = feed.getChildAt(k);
@@ -1531,6 +1571,7 @@ public class MesajActivity extends Activity {
     if (pairing != null && pairing.active()) { pairing.close(); return; }
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
     if (overlay != null && gallery != null && overlay == gallery.view && gallery.geriTusu()) return;
+    if (panels.plusOpen()) { panels.plusClose(null); return; }
     if (overlay != null) dismiss(); else super.onBackPressed();
   }
 
@@ -1542,6 +1583,18 @@ public class MesajActivity extends Activity {
   /** Sağdan sola kaydırma: yapraklardan kalp ve albüm. */
   @Override public boolean dispatchTouchEvent(MotionEvent e) {
     int act = e.getActionMasked();
+    if (hover != null && (overlay == null || act != MotionEvent.ACTION_DOWN)) {
+      boolean was = hover.sliding();
+      if (hover.touch(e)) {
+        if (!was) { // ilk kayma: altta basılı kalan düğme bırakılsın
+          MotionEvent cancel = MotionEvent.obtain(e);
+          cancel.setAction(MotionEvent.ACTION_CANCEL);
+          super.dispatchTouchEvent(cancel);
+          cancel.recycle();
+        }
+        return true;
+      }
+    }
     if (act == MotionEvent.ACTION_DOWN) {
       Rect area = new Rect();
       swipeable = petals == null && scroll != null && scroll.getGlobalVisibleRect(area) && area.contains((int) e.getRawX(), (int) e.getRawY())
@@ -1651,8 +1704,15 @@ public class MesajActivity extends Activity {
       View old = overlay;
       overlay = null;
       blur(false);
-      old.animate().alpha(0).setStartDelay(0).setDuration(150).start();
-      handler.postDelayed(() -> root.removeView(old), 160);
+      if ("page".equals(old.getTag())) {
+        old.animate().translationX(old.getWidth()).setStartDelay(0).setDuration(260)
+            .setInterpolator(new android.view.animation.AccelerateInterpolator(1.3f)).start();
+        Hareket.follow(old, 270);
+        handler.postDelayed(() -> root.removeView(old), 280);
+      } else {
+        old.animate().alpha(0).setStartDelay(0).setDuration(150).start();
+        handler.postDelayed(() -> root.removeView(old), 160);
+      }
     }
   }
 
@@ -1774,10 +1834,24 @@ public class MesajActivity extends Activity {
   }
 
   /** Tam ekran sayfayı açar (alarm, galeri). */
+  private boolean softPage;
+
   private void page(FrameLayout p) {
     ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(input.getWindowToken(), 0);
     overlay = p;
+    p.setTag("page");
     root.addView(p, -1, -1);
+    boolean soft = softPage;
+    softPage = false;
+    p.setAlpha(0);
+    Ui.ready(p, () -> {
+      if (soft) { p.setScaleX(1.14f); p.setScaleY(1.14f); }
+      else p.setTranslationX(p.getWidth());
+      p.animate().translationX(0).scaleX(1).scaleY(1).setStartDelay(0).setDuration(380)
+          .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+      p.setAlpha(1);
+      Hareket.follow(p, 400);
+    });
     arama.front();
   }
 
@@ -1786,6 +1860,7 @@ public class MesajActivity extends Activity {
   void gallery(boolean soft) {
     close();
     if (gallery == null) gallery = new Galeri(this);
+    softPage = soft;
     page(gallery.open(soft));
   }
 

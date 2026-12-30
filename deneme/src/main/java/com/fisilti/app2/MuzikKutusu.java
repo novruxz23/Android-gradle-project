@@ -31,12 +31,13 @@ final class MuzikKutusu {
   private final Ui ui;
   private final Muzik m;
   private Cover disc;
-  private Equalizer eq;
+  private Ritim waves, eq;
   private Seek seek;
   private TextView title, now, total, jam;
   private ImageView play, loop, shuffle, blur;
   private LinearLayout list;
   private int listed = -1, shown = -1, sign = -1;
+  private Drawable behind;
 
   private MuzikKutusu(MesajActivity a) { this.a = a; ui = a.ui; m = Muzik.get(a); }
 
@@ -70,9 +71,14 @@ final class MuzikKutusu {
     col.addView(head, -1, px(32));
 
     disc = new Cover(a, 24);
-    col.addView(disc, center(px(140), px(140), 8, 8));
-    eq = new Equalizer(a);
-    col.addView(eq, center(px(40), px(16), 0, 6));
+    FrameLayout art = new FrameLayout(a);
+    waves = new Ritim(a, m, ui, a.u, disc, true);
+    art.addView(waves, -1, -1);
+    art.addView(disc, new FrameLayout.LayoutParams(px(140), px(140), Gravity.CENTER));
+    art.setClipChildren(false);
+    col.addView(art, Ui.lp(-1, px(170), 0, 0, 0, 0));
+    eq = new Ritim(a, m, ui, a.u, disc, false);
+    col.addView(eq, center(px(200), px(30), 0, 4));
     title = ui.center("", 16, ui.fg, ui.black);
     col.addView(title, -1, -2);
     col.addView(ui.center("Ahmx", 13, Ui.alpha(ui.fg, .6f), ui.medium), -1, -2);
@@ -174,10 +180,17 @@ final class MuzikKutusu {
       title.setText(m.name(shown));
       disc.set(m.cover(shown));
       Bitmap art = m.cover(shown); // kapağın bulanığı panelin arkasında
-      if (art != null) blur.setImageBitmap(Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true));
-      blur.animate().cancel();
-      blur.setAlpha(0f);
-      blur.animate().alpha(.34f).setDuration(400).start();
+      if (art != null) { // eskisinin üstüne yenisi belirir; araya beyazlık girmez
+        Bitmap soft = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true);
+        Drawable next = new android.graphics.drawable.BitmapDrawable(a.getResources(), soft);
+        if (behind == null) blur.setImageDrawable(next);
+        else {
+          android.graphics.drawable.TransitionDrawable mix = new android.graphics.drawable.TransitionDrawable(new Drawable[]{behind, next});
+          blur.setImageDrawable(mix);
+          mix.startTransition(450);
+        }
+        behind = next;
+      }
     }
     int state = (on ? 1 : 0) | (m.loop ? 2 : 0) | (m.shuffle ? 4 : 0) | (m.jam ? 8 : 0) | m.index << 4;
     int d = m.duration();
@@ -191,8 +204,8 @@ final class MuzikKutusu {
     jam.setText("JAM");
     jam.setCompoundDrawablesWithIntrinsicBounds(null, null, toggle(m.jam), null);
     jam.setCompoundDrawablePadding(px(8));
-    disc.animate().scaleX(on ? 1 : .93f).scaleY(on ? 1 : .93f).setDuration(500).setInterpolator(Ui.spring()).start();
-    eq.on = on;
+    if (!on) disc.animate().scaleX(.93f).scaleY(.93f).setDuration(500).setInterpolator(Ui.spring()).start();
+    waves.invalidate();
     eq.invalidate();
     rows(on);
   }
@@ -267,21 +280,6 @@ final class MuzikKutusu {
         p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(getHeight() * .5f);
         c.drawText("♫", r.centerX(), r.centerY() + getHeight() * .17f, p);
       }
-    }
-  }
-
-  private final class Equalizer extends View {
-    boolean on;
-    private final Paint p = new Paint(1);
-    Equalizer(Context c) { super(c); p.setColor(ui.accent); }
-    @Override protected void onDraw(Canvas c) {
-      long t = android.os.SystemClock.uptimeMillis();
-      for (int i = 0; i < 5; i++) {
-        float wave = on ? (float) Math.abs(Math.sin(t / 255.0 + i * (i == 4 ? .3 : .75))) : 0;
-        float h = px(4) + wave * (getHeight() - px(4)), x = px(3) + i * px(7);
-        c.drawRoundRect(new RectF(x, getHeight() - h, x + px(4), getHeight()), px(2), px(2), p);
-      }
-      if (on && isShown()) postInvalidateDelayed(33);
     }
   }
 

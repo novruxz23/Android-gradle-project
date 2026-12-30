@@ -69,6 +69,7 @@ final class Surukle extends FrameLayout {
       speed.computeCurrentVelocity(1000);
       boolean go = act == MotionEvent.ACTION_UP && pulling
           && (dy > getHeight() * .25f || speed.getYVelocity() > 1100 && dy > slop * 3);
+      Hareket.follow(this, 400);
       if (go) animate().translationY(getHeight()).setDuration(220).withEndAction(close).start();
       else animate().translationY(0).setDuration(380).setInterpolator(Ui.spring()).start();
       pulling = false;

@@ -258,6 +258,7 @@ final class Kamera {
         .withEndAction(() -> filters.setVisibility(a.videoMode ? View.INVISIBLE : View.VISIBLE)).start();
     shutter.to(video ? 1 : 0);
     // bulanık kare deklanşöre doğru daire olarak çekilir, altından yeni mod çıkar
+    soften(0);
     if (freeze()) {
       float cx = shutter.getLeft() + shutter.getWidth() / 2f - still.getLeft(), cy = shutter.getTop() + shutter.getHeight() / 2f;
       android.animation.Animator circle = ViewAnimationUtils.createCircularReveal(still, (int) cx, (int) cy,
@@ -288,7 +289,7 @@ final class Kamera {
 
   /** Son kareyi küçültüp büyüterek bulanık bir örtü yapar. */
   private boolean freeze() {
-    Bitmap shot = view.isAvailable() ? view.getBitmap(30, 40) : null;
+    Bitmap shot = view.isAvailable() ? view.getBitmap(360, 480) : null;
     if (shot == null) return false;
     still.animate().cancel();
     still.setImageBitmap(shot);
@@ -304,7 +305,14 @@ final class Kamera {
 
   private void reveal() {
     turning = false;
-    still.animate().alpha(0).setDuration(260).withEndAction(() -> still.setVisibility(View.INVISIBLE)).start();
+    still.animate().alpha(0).setDuration(340).withEndAction(() -> { still.setVisibility(View.INVISIBLE); soften(0); }).start();
+  }
+
+  /** Donmuş kare pikselli değil, buzlu cam gibi yumuşakça bulanır. */
+  private void soften(float radius) {
+    if (android.os.Build.VERSION.SDK_INT < 31) return;
+    still.setRenderEffect(radius < .5f ? null
+        : android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP));
   }
 
   /** Kamerayı açmak yavaştır; ekran donmasın diye arka planda açılır. */
@@ -354,6 +362,12 @@ final class Kamera {
     float far = 14000 * a.getResources().getDisplayMetrics().density;
     View[] card = {view, still};
     boolean frozen = freeze();
+    if (frozen) {
+      android.animation.ValueAnimator fog = android.animation.ValueAnimator.ofFloat(0, px(26));
+      fog.setDuration(230);
+      fog.addUpdateListener(f -> soften((float) f.getAnimatedValue()));
+      fog.start();
+    }
     for (View v : card) {
       v.setCameraDistance(far);
       v.animate().cancel();
