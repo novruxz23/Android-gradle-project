@@ -78,35 +78,42 @@ final class Dugmecik extends View {
     if (getVisibility() == VISIBLE) postInvalidateDelayed(30);
   }
 
-  /** Instagram'daki gibi: yatay hap düğme, içinde ince çizgili kâğıt uçak. */
+  /** Instagram'ın düğmesi: düz renkli hap, içinde yuvarlak köşeli, yarıklı dolu uçak. */
   private void pill(Canvas c, long now) {
-    float cx = getWidth() / 2f, cy = getHeight() / 2f, w = 28 * u, h = 18 * u;
+    float cx = getWidth() / 2f, cy = getHeight() / 2f, w = 24 * u, h = 16.5f * u;
     path.rewind();
     path.addRoundRect(cx - w, cy - h, cx + w, cy + h, h, h, Path.Direction.CW);
     p.setStyle(Paint.Style.FILL);
-    p.setColor(Color.BLACK);
-    p.setShader(new LinearGradient(cx - w, cy + h, cx + w, cy - h,
-        Ui.mix(accent, Color.BLACK, .06f), Ui.mix(accent, Color.WHITE, .22f), Shader.TileMode.CLAMP));
+    p.setColor(accent);
     c.drawPath(path, p);
-    p.setShader(null);
     float t = (now - flown) / 420f, dx = 0, dy = 0;
     if (t < .5f) { float q = t * 2; dx = q * q * 1.6f * w; dy = -q * q * 2 * h; } // uçup gider
     else if (t < 1) { float q = 1 - (t - .5f) * 2; dx = -q * q * 1.6f * w; dy = q * q * 2 * h; } // soldan döner
     c.save();
     c.clipPath(path);
     c.translate(cx + dx, cy + dy);
-    c.scale(u, u);
-    c.translate(-12, -11.6f);
+    float k = 2 * h / 792f; // ölçüler örnek görselden
+    c.scale(k, k);
+    c.translate(-602, -436);
     path.rewind();
-    path.moveTo(22, 3); path.lineTo(11.7f, 20.3f); path.lineTo(9.2f, 10.1f); path.lineTo(2, 3); path.close();
-    path.moveTo(22, 3); path.lineTo(9.2f, 10.1f);
+    path.moveTo(460, 248);
+    path.lineTo(752, 248);
+    path.cubicTo(785, 248, 808, 275, 808, 308);
+    path.cubicTo(808, 323, 804, 337, 797, 349);
+    path.lineTo(647, 597);
+    path.cubicTo(634, 618, 617, 626, 595, 626);
+    path.cubicTo(565, 626, 541, 606, 534, 573);
+    path.lineTo(513, 468);
+    path.lineTo(677, 373);
+    path.cubicTo(690, 365, 690, 350, 683, 343);
+    path.cubicTo(677, 336, 665, 336, 655, 342);
+    path.lineTo(495, 433);
+    path.lineTo(422, 359);
+    path.cubicTo(408, 344, 400, 329, 400, 311);
+    path.cubicTo(400, 276, 426, 248, 460, 248);
+    path.close();
     p.setColor(Color.WHITE);
-    p.setStyle(Paint.Style.STROKE);
-    p.setStrokeWidth(2);
-    p.setStrokeJoin(Paint.Join.ROUND);
-    p.setStrokeCap(Paint.Cap.ROUND);
     c.drawPath(path, p);
-    p.setStyle(Paint.Style.FILL);
     c.restore();
   }
 
