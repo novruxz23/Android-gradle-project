@@ -163,7 +163,7 @@ public class MesajActivity extends Activity {
     place(bar, input, 72, 20, 169, 33);
     Dugmecik button = new Dugmecik(this, true);
     button.setOnClickListener(v -> { button.fly(); send(); });
-    place(bar, button, 318, 4, 68, 68);
+    place(bar, button, 322, 8, 60, 60);
     photoHit = new View(this);
     photoHit.setContentDescription("Fotoğraf");
     photoHit.setOnClickListener(v -> pick());

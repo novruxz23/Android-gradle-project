@@ -56,7 +56,7 @@ final class Dugmecik extends View {
 
   @Override protected void onDraw(Canvas c) {
     long now = SystemClock.uptimeMillis();
-    float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() * (send ? .41f : .39f);
+    float cx = getWidth() / 2f, cy = getHeight() / 2f, r = getWidth() * (send ? .37f : .39f);
     float breath = (now % 1600) / 1600f;
     p.setStyle(Paint.Style.STROKE); // yayılan halka
     p.setStrokeWidth(2 * u);
@@ -67,16 +67,23 @@ final class Dugmecik extends View {
     p.setAlpha(255);
     p.setColor(Color.BLACK);
     p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
-        send ? Color.WHITE : 0xFFFFF0B8, send ? Ui.mix(accent, Color.WHITE, .78f) : 0xFFFFB3D4, Shader.TileMode.CLAMP));
+        send ? Ui.mix(accent, Color.WHITE, .3f) : 0xFFFFF0B8, send ? Ui.mix(accent, Color.BLACK, .08f) : 0xFFFFB3D4, Shader.TileMode.CLAMP));
     c.drawCircle(cx, cy, r, p);
     p.setShader(null);
+    if (send) { // ince cam kenar
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(1.4f * u);
+      p.setColor(0x8CFFFFFF);
+      c.drawCircle(cx, cy, r - .7f * u, p);
+      p.setStyle(Paint.Style.FILL);
+    }
     if (send) plane(c, cx, cy, r, now);
     else box(c, cx, cy, r, now);
     if (getVisibility() == VISIBLE) postInvalidateDelayed(30);
   }
 
   private void plane(Canvas c, float cx, float cy, float r, long now) {
-    float t = (now - flown) / 420f, k = r / 26f;
+    float t = (now - flown) / 420f, k = r / 17f;
     c.save();
     path.rewind();
     path.addCircle(cx, cy, r, Path.Direction.CW);
@@ -84,23 +91,21 @@ final class Dugmecik extends View {
     float dx = 0, dy = 0;
     if (t < .5f) { float q = t * 2; dx = q * q * 2 * r; dy = -q * q * 2 * r; } // uçup gider
     else if (t < 1) { float q = 1 - (t - .5f) * 2; dx = -q * q * 2 * r; dy = q * q * 2 * r; } // alttan döner
-    else dy = (float) Math.sin(now / 380.0) * 1.2f * u;
-    c.translate(cx + dx - k, cy + dy + k);
-    c.scale(k * 1.55f, k * 1.55f);
-    c.translate(-12, -12);
+    c.translate(cx + dx, cy + dy);
+    c.scale(k, k);
+    c.translate(-12.6f, -11.4f); // ucu yukarı bakan uçağı görsel olarak ortala
     path.rewind();
-    path.moveTo(2, 4); path.lineTo(22, 3); path.lineTo(13, 22); path.lineTo(10, 13); path.close();
-    p.setColor(Color.BLACK);
-    p.setShader(new LinearGradient(2, 3, 22, 22, Ui.mix(accent, Color.WHITE, .25f), Ui.mix(accent, Color.BLACK, .1f), Shader.TileMode.CLAMP));
+    path.moveTo(21, 3); path.lineTo(14.5f, 21); path.lineTo(11, 13); path.lineTo(3, 9.5f); path.close();
+    p.setColor(Color.WHITE);
     p.setStrokeJoin(Paint.Join.ROUND);
-    p.setStrokeWidth(2);
+    p.setStrokeCap(Paint.Cap.ROUND);
+    p.setStrokeWidth(2.4f);
     p.setStyle(Paint.Style.FILL_AND_STROKE);
     c.drawPath(path, p);
-    p.setShader(null);
     p.setStyle(Paint.Style.STROKE);
-    p.setColor(Color.WHITE);
-    p.setStrokeCap(Paint.Cap.ROUND);
-    c.drawLine(10, 13, 17, 7.5f, p);
+    p.setStrokeWidth(1.7f);
+    p.setColor(Ui.mix(accent, Color.WHITE, .1f));
+    c.drawLine(11, 13, 17, 7, p);
     p.setStyle(Paint.Style.FILL);
     c.restore();
   }
