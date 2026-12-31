@@ -131,6 +131,7 @@ final class Secici {
     int cell = (a.root.getWidth() - px(4)) / 3;
     FrameLayout middle = new FrameLayout(a);
     GridView grid = new GridView(a);
+    grid.setVerticalScrollBarEnabled(false);
     grid.setNumColumns(3);
     grid.setHorizontalSpacing(px(2));
     grid.setVerticalSpacing(px(2));

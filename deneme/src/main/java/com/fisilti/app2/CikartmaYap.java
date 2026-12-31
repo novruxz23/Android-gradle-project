@@ -42,6 +42,7 @@ final class CikartmaYap {
     page.setOnClickListener(null);
     page.setClickable(true);
     ScrollView sc = new ScrollView(a);
+    sc.setVerticalScrollBarEnabled(false);
     sc.setFillViewport(true);
     LinearLayout col = new LinearLayout(a);
     col.setOrientation(LinearLayout.VERTICAL);

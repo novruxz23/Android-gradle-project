@@ -125,6 +125,7 @@ public class MesajActivity extends Activity {
     col.addView(head, -1, px(59));
 
     scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
     feed = new LinearLayout(this);
     if (Build.VERSION.SDK_INT >= 31) new Bulanik(scroll, u);
     feed.setOrientation(LinearLayout.VERTICAL);
@@ -2075,6 +2076,7 @@ public class MesajActivity extends Activity {
   LinearLayout panel(String title) {
     screen(0x61000000);
     ScrollView sc = new ScrollView(this);
+    sc.setVerticalScrollBarEnabled(false);
     sc.setClickable(true);
     sc.setBackground(pill(ui.soft(.3f), 28, ui.line));
     LinearLayout col = new LinearLayout(this);

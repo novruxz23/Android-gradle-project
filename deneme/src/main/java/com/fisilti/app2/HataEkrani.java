@@ -35,6 +35,7 @@ public final class HataEkrani extends Activity {
     body.setTextColor(Color.DKGRAY);
     body.setTextIsSelectable(true);
     ScrollView sc = new ScrollView(this);
+    sc.setVerticalScrollBarEnabled(false);
     sc.addView(body);
     col.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
     Button copy = new Button(this);

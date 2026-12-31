@@ -108,6 +108,7 @@ final class MesajAra {
     col.addView(count, Ui.lp(-1, -2, px(18), px(8), 0, px(2)));
 
     ScrollView sc = new ScrollView(a);
+    sc.setVerticalScrollBarEnabled(false);
     sc.setFillViewport(true);
     found = new LinearLayout(a);
     found.setOrientation(LinearLayout.VERTICAL);
