@@ -328,6 +328,7 @@ final class Goruntule {
         for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
       }
       a.say("Galeriye kaydedildi");
+      Mini.middle(a, Mini.SAVE);
       return true;
     } catch (Exception e) { a.say("Kaydedilemedi"); return false; }
   }

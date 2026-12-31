@@ -34,10 +34,10 @@ final class MuzikKutusu {
   private Ritim waves, eq;
   private Seek seek;
   private TextView title, now, total, jam;
-  private ImageView play, loop, shuffle, blur;
+  private ImageView play, loop, shuffle;
+  private Fade blur;
   private LinearLayout list;
   private int listed = -1, shown = -1, sign = -1;
-  private Drawable behind;
 
   private MuzikKutusu(MesajActivity a) { this.a = a; ui = a.ui; m = Muzik.get(a); }
 
@@ -112,12 +112,11 @@ final class MuzikKutusu {
     sc.setVerticalScrollBarEnabled(false);
     sc.addView(col);
     FrameLayout box = new FrameLayout(a);
-    blur = new ImageView(a);
-    blur.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    blur = new Fade(a);
     blur.setAlpha(.34f);
     box.addView(blur, -1, -1);
     box.addView(sc, -1, -2);
-    box.setBackground(ui.pill(ui.surf, 26, Ui.alpha(ui.accent, .3f)));
+    box.setBackground(ui.pill(Ui.mix(ui.surf, ui.accent, .2f), 26, Ui.alpha(ui.accent, .3f)));
     box.setClipToOutline(true);
     box.setElevation(px(14));
     box.setClickable(true);
@@ -180,16 +179,10 @@ final class MuzikKutusu {
       title.setText(m.name(shown));
       disc.set(m.cover(shown));
       Bitmap art = m.cover(shown); // kapağın bulanığı panelin arkasında
-      if (art != null) { // eskisinin üstüne yenisi belirir; araya beyazlık girmez
-        Bitmap soft = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true);
-        Drawable next = new android.graphics.drawable.BitmapDrawable(a.getResources(), soft);
-        if (behind == null) blur.setImageDrawable(next);
-        else {
-          android.graphics.drawable.TransitionDrawable mix = new android.graphics.drawable.TransitionDrawable(new Drawable[]{behind, next});
-          blur.setImageDrawable(mix);
-          mix.startTransition(450);
-        }
-        behind = next;
+      if (art != null) blur.set(Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true));
+      if (listed >= 0) { // şarkı değişti
+        float[] at = a.inRoot(disc, disc.getWidth() / 2f, disc.getHeight() * .3f);
+        Mini.play(a, Mini.NOTE, at[0], at[1]);
       }
     }
     int state = (on ? 1 : 0) | (m.loop ? 2 : 0) | (m.shuffle ? 4 : 0) | (m.jam ? 8 : 0) | m.index << 4;
@@ -262,24 +255,63 @@ final class MuzikKutusu {
   private final class Cover extends View {
     private final Paint p = new Paint(3);
     private final float radius;
-    private Bitmap art;
+    private Bitmap art, old;
+    private long since;
     Cover(Context c, float radius) { super(c); this.radius = radius; }
-    void set(Bitmap b) { art = b; invalidate(); }
+    void set(Bitmap b) {
+      if (b == art) return;
+      old = art;
+      art = b;
+      since = android.os.SystemClock.uptimeMillis();
+      invalidate();
+    }
+    private void paint(Canvas c, Bitmap b, int alpha) {
+      BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+      Matrix matrix = new Matrix();
+      matrix.setScale(getWidth() / (float) b.getWidth(), getHeight() / (float) b.getHeight());
+      s.setLocalMatrix(matrix);
+      p.setShader(s);
+      p.setColor(Color.BLACK);
+      p.setAlpha(alpha);
+      c.drawRoundRect(new RectF(0, 0, getWidth(), getHeight()), px(radius), px(radius), p);
+    }
     @Override protected void onDraw(Canvas c) {
-      RectF r = new RectF(0, 0, getWidth(), getHeight());
       if (art != null) {
-        BitmapShader s = new BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        Matrix matrix = new Matrix();
-        matrix.setScale(getWidth() / (float) art.getWidth(), getHeight() / (float) art.getHeight());
-        s.setLocalMatrix(matrix);
-        p.setShader(s);
-        p.setColor(Color.BLACK);
-      } else { p.setShader(null); p.setColor(Ui.mix(ui.surf, ui.accent, .5f)); }
-      c.drawRoundRect(r, px(radius), px(radius), p);
-      if (art == null) {
-        p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(getHeight() * .5f);
-        c.drawText("♫", r.centerX(), r.centerY() + getHeight() * .17f, p);
+        float q = old == null ? 1 : Math.min(1, (android.os.SystemClock.uptimeMillis() - since) / 380f);
+        if (q < 1) { paint(c, old, 255); postInvalidateOnAnimation(); }
+        paint(c, art, Math.round(255 * q));
+        return;
       }
+      RectF r = new RectF(0, 0, getWidth(), getHeight());
+      p.setShader(null);
+      p.setColor(Ui.mix(ui.surf, ui.accent, .5f));
+      c.drawRoundRect(r, px(radius), px(radius), p);
+      p.setColor(Color.WHITE); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(getHeight() * .5f);
+      c.drawText("♫", r.centerX(), r.centerY() + getHeight() * .17f, p);
+    }
+  }
+
+  /** Panelin arkasındaki bulanık kapak: yenisi eskisinin üstünde belirir. */
+  private static final class Fade extends View {
+    private final Paint p = new Paint(3);
+    private Bitmap art, old;
+    private long since;
+    Fade(Context c) { super(c); }
+    void set(Bitmap b) { old = art; art = b; since = android.os.SystemClock.uptimeMillis(); invalidate(); }
+    private void paint(Canvas c, Bitmap b, int alpha) {
+      float k = Math.max(getWidth() / (float) b.getWidth(), getHeight() / (float) b.getHeight());
+      c.save();
+      c.translate((getWidth() - b.getWidth() * k) / 2, (getHeight() - b.getHeight() * k) / 2);
+      c.scale(k, k);
+      p.setAlpha(alpha);
+      c.drawBitmap(b, 0, 0, p);
+      c.restore();
+    }
+    @Override protected void onDraw(Canvas c) {
+      if (art == null) return;
+      float q = old == null ? 1 : Math.min(1, (android.os.SystemClock.uptimeMillis() - since) / 450f);
+      if (q < 1) { paint(c, old, 255); postInvalidateOnAnimation(); }
+      paint(c, art, Math.round(255 * q));
     }
   }
 

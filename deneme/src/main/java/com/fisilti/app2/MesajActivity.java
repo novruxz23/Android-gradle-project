@@ -969,6 +969,7 @@ public class MesajActivity extends Activity {
         for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
       }
       say("İndirilenler'e kaydedildi");
+      Mini.middle(this, Mini.SAVE);
     } catch (Exception e) { say("Kaydedilemedi"); }
   }
 
@@ -1191,7 +1192,7 @@ public class MesajActivity extends Activity {
     String t = input.getText().toString().trim();
     if (t.isEmpty()) return;
     try {
-      if (edit >= 0) { list.getJSONObject(edit).put("text", t).put("edited", System.currentTimeMillis()); save(); input.setText(""); cancel(); render(); return; }
+      if (edit >= 0) { list.getJSONObject(edit).put("text", t).put("edited", System.currentTimeMillis()); save(); input.setText(""); cancel(); render(); Mini.send(this, Mini.EDIT); return; }
       JSONObject m = new JSONObject().put("text", t).put("ts", System.currentTimeMillis());
       if (reply != null) m.put("reply", reply);
       if (reply != null && replyTs > 0) m.put("rts", replyTs);
@@ -1203,6 +1204,8 @@ public class MesajActivity extends Activity {
 
   void push(JSONObject m) {
     if (demo) try { m.put("demo", true); } catch (JSONException e) { }
+    Mini.send(this, m.has("voice") ? Mini.VOICE : m.has("img") ? Mini.PHOTO : m.has("lat") ? Mini.PIN : m.has("file") ? Mini.FILE
+        : m.has("gift") ? Mini.GIFT : m.has("stk") ? Mini.SPARKLE : Mini.SEND);
     try {
       if (batchAlbum != null && m.has("img") && !m.has("vid")) m.put("album", batchAlbum);
       if (shotReply != null && (m.has("img") || m.has("stk"))) {
@@ -1583,6 +1586,7 @@ public class MesajActivity extends Activity {
   /** Sağdan sola kaydırma: yapraklardan kalp ve albüm. */
   @Override public boolean dispatchTouchEvent(MotionEvent e) {
     int act = e.getActionMasked();
+    Mini.watch(this, e);
     if (hover != null && (overlay == null || act != MotionEvent.ACTION_DOWN)) {
       boolean was = hover.sliding();
       if (hover.touch(e)) {

@@ -160,6 +160,7 @@ final class Paneller {
       a.close();
       ((ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("mesaj", text));
       a.say("Kopyalandı");
+      Mini.middle(a, Mini.COPY);
     });
     if (plain && own) row(box, "Düzenle", Ui.I_EDIT, ui.fg, () -> {
       a.close(); a.cancel(); a.edit = index; a.input.setText(text); a.input.setSelection(a.input.length()); a.quoteBar("Düzenle", text);
@@ -500,6 +501,7 @@ final class Paneller {
       keyboardAway();
       a.close();
       a.say("Kaydedildi");
+      Mini.middle(a, Mini.SAVE);
     });
     col.addView(save, Ui.lp(-1, px(58), 0, px(14), 0, 0));
     if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null)
@@ -709,6 +711,8 @@ final class Paneller {
         a.publishProfile();
         a.header();
         show.accept(n);
+        float[] at = a.inRoot(v, v.getWidth() / 2f, v.getHeight() * .3f);
+        Mini.play(a, theirs[0] ? Mini.HEART : Mini.SPARKLE, at[0], at[1]);
       });
       GridLayout.LayoutParams l = new GridLayout.LayoutParams();
       l.width = cell;
