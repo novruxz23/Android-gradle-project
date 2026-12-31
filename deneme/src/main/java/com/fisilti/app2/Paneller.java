@@ -74,6 +74,10 @@ final class Paneller {
       box.addView(row, -1, px(43));
       ui.enter(row, 0, 16, .97f, 400, 60 + i * 40);
     }
+    String version = "";
+    try { version = "Fisilti2 v" + a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionCode; }
+    catch (android.content.pm.PackageManager.NameNotFoundException e) { }
+    box.addView(ui.center(version, 11, Ui.alpha(ui.fg, .45f), ui.medium), -1, px(22));
     a.overlay.addView(box, Ui.at(a.root.getWidth() - px(244), px(58), px(236), -2));
     box.setPivotX(px(236));
     box.setPivotY(0);

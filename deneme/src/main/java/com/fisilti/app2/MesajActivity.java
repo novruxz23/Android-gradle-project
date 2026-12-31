@@ -2460,22 +2460,17 @@ public class MesajActivity extends Activity {
           layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(shot != null ? 148 : 47)) + extra());
     }
 
-    private Bitmap shell(int w, int h, int edge, float tr, float br, int color) {
+    private Bitmap shell(int w, int h, float tr, float br, int color) {
       String key = w + "x" + h + ":" + (int) tr + ":" + (int) br + ":" + color;
       Bitmap b = Resim.shells.get(key);
       if (b != null) return b;
-      b = Bitmap.createBitmap(Math.max(1, w) + 2 * edge, Math.max(1, h) + 2 * edge, Bitmap.Config.ARGB_8888);
+      b = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
       Canvas c = new Canvas(b);
-      c.translate(edge, edge);
       float big = 21 * u;
       Paint q = new Paint(1);
       Path shape = new Path();
       shape.addRoundRect(new RectF(u / 2, u / 2, w - u / 2, h - u / 2),
           new float[]{big, big, tr, tr, br, br, big, big}, Path.Direction.CW);
-      q.setStyle(Paint.Style.STROKE); q.setColor(0x0CB03C78);
-      c.save(); c.translate(0, 2 * u);
-      for (int i = 1; i <= 4; i++) { q.setStrokeWidth(i * 3 * u); c.drawPath(shape, q); }
-      c.restore();
       q.setStyle(Paint.Style.FILL); q.setColor(color); c.drawPath(shape, q);
       c.save(); c.clipPath(shape); c.translate(0, u);
       q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(u); q.setColor(0xB3FFFFFF); c.drawPath(shape, q);
@@ -2519,8 +2514,16 @@ public class MesajActivity extends Activity {
       }
       boolean in = msg.optBoolean("gelen");
       p.setColor(Color.BLACK);
-      int edge = px(10); // gölge balonun dışına taşar; resim de o kadar geniş, yoksa dikdörtgen kesilir
-      c.drawBitmap(shell((int) w, (int) h, edge, tr, br, MINE[tema]), -edge, -edge, p); // iki taraf da aynı okunaklı renkte
+      // gölge balonun dışına taşar: eskisi gibi doğrudan ekrana çizilir (resme konunca dikdörtgen kesiliyordu)
+      Path shade = new Path();
+      shade.addRoundRect(new RectF(u / 2, u / 2, w - u / 2, h - u / 2),
+          new float[]{big, big, tr, tr, br, br, big, big}, Path.Direction.CW);
+      p.setStyle(Paint.Style.STROKE); p.setColor(0x0CB03C78);
+      c.save(); c.translate(0, 2 * u);
+      for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shade, p); }
+      c.restore();
+      p.setStyle(Paint.Style.FILL); p.setColor(Color.BLACK);
+      c.drawBitmap(shell((int) w, (int) h, tr, br, MINE[tema]), 0, 0, p); // iki taraf da aynı okunaklı renkte
       p.setStyle(Paint.Style.FILL);
       if (msg.has("voice")) {
         voice(c, w);
