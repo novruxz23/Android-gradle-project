@@ -13,6 +13,7 @@ import android.view.View;
 /** Web'deki hareketli profil çerçevesi. Görünüm kenarı = fotoğraf çapı × 1.8; fotoğraf tam ortadadır. */
 final class Cerceve extends View {
   static final float SCALE = 1.8f;
+  static final int REMOVED = 23; // eski "Şeytan"
   static final String[] NAMES = {"Yok", "Pembe", "Altın", "Neon", "Gökkuşağı", "🌸 Çiçek", "💗 Kalp", "👑 Taç", "🎀 Fiyonk",
       "❄️ Buz", "🔥 Ateş", "🪐 Galaksi", "🍭 Şeker", "🦋 Kelebek", "⭐ Yıldız", "🍒 Kiraz", "🌙 Ay",
       "İnci", "Dantel", "Kalpler", "Kedi", "Tavşan", "Melek", "Şeytan", "Sakura", "Pırlanta", "Defne"};
@@ -41,7 +42,7 @@ final class Cerceve extends View {
   Cerceve(Context c) { super(c); }
 
   void set(int f) {
-    frame = f < 0 || f >= NAMES.length ? 0 : f;
+    frame = f < 0 || f >= NAMES.length || f == REMOVED ? 0 : f;
     built = -1;
     invalidate();
   }
@@ -270,23 +271,6 @@ final class Cerceve extends View {
         oval.set(cx - r * .62f, cy - r * 1.62f + up, cx + r * .62f, cy - r * 1.26f + up);
         ink.setStrokeWidth(r * .22f); ink.setColor(0x55FFE066); c.drawOval(oval, ink);
         ink.setStrokeWidth(r * .1f); ink.setColor(0xFFFFD43B); c.drawOval(oval, ink);
-        break;
-      }
-      case 6: { // şeytan
-        float glow = .5f + .5f * (float) Math.sin(t * 4);
-        band(c, cx, cy, r * 1.12f, r * .26f, Ui.alpha(0xFFFF1744, .18f + .2f * glow));
-        for (int side = -1; side <= 1; side += 2)
-          tip(c, cx, cy, side * 34, r, r * 1.68f, r * .24f, side * r * .34f, 0xFFD50032);
-        band(c, cx, cy, r * 1.07f, r * .13f, 0xFFD50032);
-        ink.setStyle(Paint.Style.STROKE);
-        ink.setStrokeCap(Paint.Cap.ROUND);
-        ink.setStrokeWidth(r * .09f);
-        float wag = (float) Math.sin(t * 3) * r * .14f;
-        path.rewind();
-        path.moveTo(cx + r * .6f, cy + r * .9f);
-        path.cubicTo(cx + r * 1.2f, cy + r * 1.6f, cx + r * 1.65f, cy + r * .9f, cx + r * 1.42f + wag, cy + r * .45f);
-        c.drawPath(path, ink);
-        tip(c, cx + r * 1.42f + wag, cy + r * .45f, -20, 0, r * .3f, r * .16f, 0, 0xFFD50032);
         break;
       }
       case 7: { // sakura

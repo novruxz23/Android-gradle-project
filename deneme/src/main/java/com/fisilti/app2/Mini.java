@@ -11,7 +11,7 @@ import android.view.ViewGroup;
 
 /** Küçük, kısa animasyonlar: her işin kendine özgü minik bir hareketi var. Dokunmayı engellemez. */
 final class Mini extends View {
-  static final int TAP = 0, SEND = 1, VOICE = 2, PHOTO = 3, PIN = 4, FILE = 5, SPARKLE = 6, GIFT = 7, COPY = 8, SAVE = 9, EDIT = 10, HEART = 11, NOTE = 12;
+  static final int TAP = 0, VOICE = 2, PHOTO = 3, PIN = 4, FILE = 5, SPARKLE = 6, GIFT = 7, COPY = 8, SAVE = 9, EDIT = 10, HEART = 11;
 
   private final MesajActivity a;
   private final int kind;
@@ -29,7 +29,7 @@ final class Mini extends View {
     this.x = x;
     this.y = y;
     u = a.u;
-    life = kind == TAP ? 420 : kind == HEART || kind == NOTE ? 1200 : 1000;
+    life = kind == TAP ? 420 : 1000;
   }
 
   /** x, y: kök görünüme göre. */
@@ -64,7 +64,7 @@ final class Mini extends View {
   }
 
   private static boolean button(MesajActivity a, View v, float rx, float ry) {
-    if (v.getVisibility() != VISIBLE || v.getAlpha() < .3f || v instanceof Mini || v instanceof Cop) return false;
+    if (v.getVisibility() != VISIBLE || v.getAlpha() < .3f || v instanceof Mini || v instanceof Cop || v instanceof Dugmecik) return false;
     int[] at = new int[2];
     v.getLocationOnScreen(at);
     boolean inside = rx >= at[0] && ry >= at[1] && rx < at[0] + v.getWidth() && ry < at[1] + v.getHeight();
@@ -122,39 +122,6 @@ final class Mini extends View {
         line(i % 2 == 0 ? accent : 0xFFFFC1DC, 1 - t, 2.4f);
         c.drawLine(x + (float) Math.cos(an) * from, y + (float) Math.sin(an) * from,
             x + (float) Math.cos(an) * (from + len), y + (float) Math.sin(an) * (from + len), p);
-      }
-    } else if (kind == SEND) {
-      float q = ease(t / .85f);
-      for (int i = 1; i <= 7; i++) {
-        float b = Math.max(0, q - i * .045f);
-        fill(accent, out * (1 - i / 8f));
-        c.drawCircle(x - 150 * u * b * b, y - 190 * u * b + 40 * u * (float) Math.sin(b * Math.PI), (4 - i * .4f) * u, p);
-      }
-      c.save();
-      c.translate(x - 150 * u * q * q, y - 190 * u * q + 40 * u * (float) Math.sin(q * Math.PI));
-      c.rotate(-20 - 55 * q);
-      float s = u * in * (1 - q * .35f);
-      c.scale(s, s);
-      path.rewind();
-      path.moveTo(17, 0); path.lineTo(-13, -13); path.lineTo(-6, 0); path.lineTo(-13, 13); path.close();
-      fill(accent, out);
-      c.drawPath(path, p);
-      line(0xFFFFFFFF, out, 0);
-      p.setStrokeWidth(2);
-      c.drawLine(-5, 0, 14, 0, p);
-      c.restore();
-    } else if (kind == HEART || kind == NOTE) {
-      for (int i = 0; i < 6; i++) {
-        float q = (t - i * .07f) / .62f;
-        if (q <= 0 || q >= 1) continue;
-        float px = x + ((i * 37) % 70 - 35) * u + (float) Math.sin(q * 7 + i) * 9 * u, py = y - q * (80 + i % 3 * 24) * u;
-        fill(i % 2 == 0 ? accent : 0xFFFF8FBC, (float) Math.sin(q * Math.PI));
-        if (kind == HEART) heart(c, px, py, (7 + i % 3 * 2.5f) * u);
-        else {
-          c.drawCircle(px, py, 5 * u, p);
-          c.drawRect(px + 3 * u, py - 17 * u, px + 5 * u, py, p);
-          c.drawRoundRect(px + 3 * u, py - 18 * u, px + 12 * u, py - 13.5f * u, 2 * u, 2 * u, p);
-        }
       }
     } else {
       // beyaz yuvarlak rozet + içinde hareketli simge
@@ -312,6 +279,12 @@ final class Mini extends View {
         path.rewind();
         path.moveTo(-4, -6); path.lineTo(4, -6); path.lineTo(0, 2); path.close();
         c.drawPath(path, p);
+        break;
+      }
+      case HEART: {
+        float s = 14 * (1 + .18f * (float) Math.max(0, Math.sin(t * 18)) * (1 - t));
+        fill(accent, out);
+        heart(c, 0, 1, s);
         break;
       }
       default:

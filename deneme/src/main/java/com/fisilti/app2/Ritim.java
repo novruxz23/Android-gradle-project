@@ -81,7 +81,7 @@ final class Ritim extends View {
       float half = cover.getWidth() / 2f, cx = w / 2, cy = h / 2;
       p.setStyle(Paint.Style.FILL);
       p.setColor(Ui.alpha(ui.accent, .1f + .22f * level[0]));
-      float glow = half + (5 + 13 * level[0]) * u;
+      float glow = half + (3 + 7 * level[0]) * u;
       box.set(cx - glow, cy - glow, cx + glow, cy + glow);
       if (level[0] > .02f) c.drawRoundRect(box, 34 * u, 34 * u, p);
       p.setStyle(Paint.Style.STROKE);
@@ -90,11 +90,11 @@ final class Ritim extends View {
         float q = (now - born[i]) / 750f;
         if (q >= 1) { born[i] = -1; continue; }
         still = false;
-        float r = half + q * 46 * u;
+        float r = half + q * 20 * u;
         p.setStrokeWidth((3.5f - 2.5f * q) * u);
         p.setColor(Ui.alpha(ui.accent, .7f * (1 - q)));
         box.set(cx - r, cy - r, cx + r, cy + r);
-        c.drawRoundRect(box, 26 * u + q * 40 * u, 26 * u + q * 40 * u, p);
+        c.drawRoundRect(box, 22 * u + q * 18 * u, 22 * u + q * 18 * u, p);
       }
       float s = on ? 1 + .075f * level[0] * level[0] : 1;
       if (on) { cover.animate().cancel(); cover.setScaleX(s); cover.setScaleY(s); }

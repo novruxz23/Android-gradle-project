@@ -688,6 +688,7 @@ final class Paneller {
       big.addView(face, new FrameLayout.LayoutParams(Cerceve.side(px(104)), Cerceve.side(px(104)), Gravity.CENTER));
       ui.enter(face, 0, 0, .7f, 450, 0);
       for (int i = 0; i < tiles.length; i++) {
+        if (tiles[i] == null) continue;
         GradientDrawable g = ui.pill(soft(i == n ? .9f : .55f), 20, 0);
         g.setStroke(px(i == n ? 3 : 1), i == n ? ui.accent : Color.WHITE);
         tiles[i].setBackground(g);
@@ -695,6 +696,7 @@ final class Paneller {
     };
     for (int k = 0; k < Cerceve.NAMES.length; k++) {
       int n = k;
+      if (n == Cerceve.REMOVED) continue;
       LinearLayout tile = new LinearLayout(a);
       tile.setOrientation(LinearLayout.VERTICAL);
       tile.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -729,6 +731,7 @@ final class Paneller {
         tabs[i].setBackground(on ? ui.pill(ui.accent, 99, 0) : null);
       }
       for (View tile : tiles) {
+        if (tile == null) continue;
         FrameLayout box = (FrameLayout) ((LinearLayout) tile).getChildAt(0);
         if (box.getChildAt(0) instanceof ImageView) ((ImageView) box.getChildAt(0)).setImageBitmap(other ? them : me);
       }

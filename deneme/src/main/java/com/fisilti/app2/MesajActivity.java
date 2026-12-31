@@ -1204,8 +1204,9 @@ public class MesajActivity extends Activity {
 
   void push(JSONObject m) {
     if (demo) try { m.put("demo", true); } catch (JSONException e) { }
-    Mini.send(this, m.has("voice") ? Mini.VOICE : m.has("img") ? Mini.PHOTO : m.has("lat") ? Mini.PIN : m.has("file") ? Mini.FILE
-        : m.has("gift") ? Mini.GIFT : m.has("stk") ? Mini.SPARKLE : Mini.SEND);
+    if (m.has("voice") || m.has("img") || m.has("lat") || m.has("file") || m.has("gift") || m.has("stk"))
+      Mini.send(this, m.has("voice") ? Mini.VOICE : m.has("img") ? Mini.PHOTO : m.has("lat") ? Mini.PIN : m.has("file") ? Mini.FILE
+        : m.has("gift") ? Mini.GIFT : Mini.SPARKLE);
     try {
       if (batchAlbum != null && m.has("img") && !m.has("vid")) m.put("album", batchAlbum);
       if (shotReply != null && (m.has("img") || m.has("stk"))) {

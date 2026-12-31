@@ -74,11 +74,11 @@ final class MuzikKutusu {
     FrameLayout art = new FrameLayout(a);
     waves = new Ritim(a, m, ui, a.u, disc, true);
     art.addView(waves, -1, -1);
-    art.addView(disc, new FrameLayout.LayoutParams(px(140), px(140), Gravity.CENTER));
+    art.addView(disc, new FrameLayout.LayoutParams(px(100), px(100), Gravity.CENTER));
     art.setClipChildren(false);
-    col.addView(art, Ui.lp(-1, px(170), 0, 0, 0, 0));
+    col.addView(art, Ui.lp(-1, px(122), 0, 0, 0, 0));
     eq = new Ritim(a, m, ui, a.u, disc, false);
-    col.addView(eq, center(px(200), px(30), 0, 4));
+    col.addView(eq, center(px(160), px(18), 0, 2));
     title = ui.center("", 16, ui.fg, ui.black);
     col.addView(title, -1, -2);
     col.addView(ui.center("Ahmx", 13, Ui.alpha(ui.fg, .6f), ui.medium), -1, -2);
@@ -100,7 +100,7 @@ final class MuzikKutusu {
     play = button(row, PLAY, 44, true, m::toggle);
     button(row, NEXT, 34, false, m::next);
     shuffle = button(row, SHUFFLE, 34, false, () -> { m.shuffle = !m.shuffle; draw(); });
-    col.addView(row, Ui.lp(-1, px(48), 0, px(4), 0, px(8)));
+    col.addView(row, Ui.lp(-1, px(46), 0, px(2), 0, px(4)));
 
     View line = new View(a);
     line.setBackgroundColor(Ui.alpha(ui.accent, .25f));
@@ -120,7 +120,7 @@ final class MuzikKutusu {
     box.setClipToOutline(true);
     box.setElevation(px(14));
     box.setClickable(true);
-    int width = Math.min(px(270), a.root.getWidth() - px(24));
+    int width = Math.min(px(236), a.root.getWidth() - px(24));
     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM | Gravity.RIGHT);
     lp.setMargins(px(12), px(70), px(12), px(80));
     Surukle pull = new Surukle(a, sc, px(56), a::close);
@@ -180,10 +180,6 @@ final class MuzikKutusu {
       disc.set(m.cover(shown));
       Bitmap art = m.cover(shown); // kapağın bulanığı panelin arkasında
       if (art != null) blur.set(Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(art, 9, 9, true), 72, 72, true));
-      if (listed >= 0) { // şarkı değişti
-        float[] at = a.inRoot(disc, disc.getWidth() / 2f, disc.getHeight() * .3f);
-        Mini.play(a, Mini.NOTE, at[0], at[1]);
-      }
     }
     int state = (on ? 1 : 0) | (m.loop ? 2 : 0) | (m.shuffle ? 4 : 0) | (m.jam ? 8 : 0) | m.index << 4;
     int d = m.duration();
@@ -216,11 +212,11 @@ final class MuzikKutusu {
         row.addView(num, px(20), -1);
         Cover thumb = new Cover(a, 12);
         thumb.set(m.cover(i));
-        row.addView(thumb, Ui.lp(px(32), px(32), px(6), 0, px(10), 0));
+        row.addView(thumb, Ui.lp(px(28), px(28), px(6), 0, px(10), 0));
         row.addView(ui.label(m.name(i), 14, ui.fg, ui.semi));
         row.setOnClickListener(v -> m.play(n));
         Ui.press(row);
-        list.addView(row, Ui.lp(-1, px(46), 0, px(2), 0, px(2)));
+        list.addView(row, Ui.lp(-1, px(38), 0, px(1), 0, px(1)));
         ui.enter(row, 0, 14, .95f, 400, 120 + i * 80);
       }
       LinearLayout row = (LinearLayout) list.getChildAt(i);
@@ -297,6 +293,10 @@ final class MuzikKutusu {
     private Bitmap art, old;
     private long since;
     Fade(Context c) { super(c); }
+    @Override protected void onMeasure(int w, int h) { // boyu içerik belirler
+      setMeasuredDimension(MeasureSpec.getMode(w) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(w) : 0,
+          MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0);
+    }
     void set(Bitmap b) { old = art; art = b; since = android.os.SystemClock.uptimeMillis(); invalidate(); }
     private void paint(Canvas c, Bitmap b, int alpha) {
       float k = Math.max(getWidth() / (float) b.getWidth(), getHeight() / (float) b.getHeight());
