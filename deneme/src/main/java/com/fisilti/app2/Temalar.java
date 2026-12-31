@@ -115,8 +115,7 @@ final class Temalar {
     reopen = sheet.getScrollY();
     classicX = classic.getScrollX();
     nightX = night.getScrollX();
-    a.recreate();
-    a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+    a.restyle();
   }
 
   private void background(LinearLayout col) {
@@ -128,7 +127,7 @@ final class Temalar {
     box.setPadding(px(12), px(12), px(12), px(12));
     LinearLayout top = new LinearLayout(a);
     ImageView preview = new ImageView(a);
-    preview.setImageBitmap(has ? a.small(photo.getPath(), px(96)) : sample(a.res("m_bg"), 6));
+    preview.setImageBitmap(has ? a.small(photo.getPath(), px(96)) : Resim.get(a.getResources(), a.res("m_bg"), 6));
     preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
     preview.setBackground(ui.pill(ui.surf, 16, 0));
     preview.setClipToOutline(true);
@@ -252,7 +251,7 @@ final class Temalar {
     Night(int n) {
       super(a);
       this.n = n;
-      picture = sample(a.getResources().getIdentifier("m_bg_" + a.ID[n], "drawable", a.getPackageName()), 4);
+      picture = Resim.get(a.getResources(), a.getResources().getIdentifier("m_bg_" + a.ID[n], "drawable", a.getPackageName()), 4);
     }
 
     @Override protected void onDraw(Canvas c) {

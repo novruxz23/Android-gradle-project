@@ -40,8 +40,9 @@ final class Patlama extends View {
   static String chosen(Context c) { return c.getSharedPreferences("mesaj", 0).getString("boom", "gum"); }
 
   /** Seçili patlama; x ve y kök görünüme göredir. */
-  static void burst(MesajActivity a, float x, float y, String emoji) {
-    String kind = chosen(a);
+  static void burst(MesajActivity a, float x, float y, String emoji) { burst(a, x, y, emoji, chosen(a)); }
+
+  static void burst(MesajActivity a, float x, float y, String emoji, String kind) {
     float w = a.root.getWidth(), h = a.root.getHeight();
     float cx = Math.max(90 * a.u, Math.min(w - 90 * a.u, x)), cy = Math.max(130 * a.u, Math.min(h - 130 * a.u, y));
     int length;

@@ -1,7 +1,6 @@
 package com.fisilti.app2;
 
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -26,7 +25,8 @@ final class Eslesme {
   private volatile List<PeerConnection.IceServer> ice = new ArrayList<>();
   private boolean finished, joining;
   private String code = "";
-  private TextView codeView, hint, say, connect;
+  private TextView hint, say, connect;
+  private Giris.Haneler codeView;
   private EditText input;
   FrameLayout view;
 
@@ -41,63 +41,99 @@ final class Eslesme {
     factory = PeerConnectionFactory.builder().createPeerConnectionFactory();
     view = new FrameLayout(a);
     view.setClickable(true);
-    view.setBackground(ui.grad(0, Ui.mix(ui.surf, ui.accent, .25f), Ui.mix(ui.surf, ui.accent, .55f)));
-    view.addView(new Hearts(a, ui, 14), -1, -1);
+    view.addView(new Giris.Gokyuzu(a, ui), -1, -1);
     ScrollView sc = new ScrollView(a);
     sc.setFillViewport(true);
+    sc.setVerticalScrollBarEnabled(false);
     LinearLayout col = new LinearLayout(a);
     col.setOrientation(LinearLayout.VERTICAL);
     col.setGravity(Gravity.CENTER);
-    col.setPadding(px(22), px(24), px(22), px(24));
+    col.setPadding(px(20), px(18), px(20), px(18));
+    Giris.Iki pair = new Giris.Iki(a, ui);
+    col.addView(pair, -1, px(120));
+    TextView title = ui.center("A<3A", 40, Color.WHITE, ui.black);
+    title.setShadowLayer(16, 0, 4, 0x55500030);
+    col.addView(title, -1, -2);
+    TextView sub = ui.center("Sadece ikinize özel 💗", 14.5f, 0xF2FFFFFF, ui.semi);
+    col.addView(sub, Ui.lp(-1, -2, 0, 0, 0, px(16)));
+
     LinearLayout card = new LinearLayout(a);
     card.setOrientation(LinearLayout.VERTICAL);
     card.setGravity(Gravity.CENTER_HORIZONTAL);
-    card.setBackground(ui.pill(ui.soft(.35f), 36, ui.line));
-    card.setElevation(px(8));
-    card.setPadding(px(20), px(22), px(20), px(22));
-    card.addView(ui.center("A<3A", 34, ui.accent, ui.black));
-    TextView secretButton = ui.primary("💗 Sevgilime git");
-    card.addView(secretButton, Ui.lp(-1, px(56), 0, px(16), 0, 0));
+    card.setBackground(ui.pill(Ui.alpha(Ui.mix(ui.surf, Color.WHITE, Color.luminance(ui.surf) < .2f ? 0 : .6f), .94f), 34, 0x99FFFFFF));
+    card.setElevation(px(14));
+    card.setPadding(px(16), px(18), px(16), px(16));
+    card.addView(ui.center("SENİN KODUN", 11.5f, Ui.alpha(ui.fg, .55f), ui.black), -1, -2);
+    codeView = new Giris.Haneler(a, ui);
+    card.addView(codeView, Ui.lp(-1, px(58), 0, px(8), 0, 0));
+    hint = ui.center("Kod hazırlanıyor…", 12.5f, Ui.alpha(ui.fg, .65f), ui.semi);
+    card.addView(hint, Ui.lp(-1, -2, 0, px(6), 0, 0));
+    codeView.setOnClickListener(v -> {
+      if (code.isEmpty()) return;
+      ((android.content.ClipboardManager) a.getSystemService(android.content.Context.CLIPBOARD_SERVICE))
+          .setPrimaryClip(android.content.ClipData.newPlainText("kod", code));
+      a.say("Kod kopyalandı");
+    });
+
+    card.addView(ui.center("───  ♥  ───", 12, Ui.alpha(ui.accent, .6f), ui.bold), Ui.lp(-1, -2, 0, px(10), 0, px(8)));
+    card.addView(ui.center("SEVGİLİNİN KODU", 11.5f, Ui.alpha(ui.fg, .55f), ui.black), -1, -2);
+    FrameLayout typed = new FrameLayout(a);
+    Giris.Haneler shown = new Giris.Haneler(a, ui);
+    shown.typing = true;
+    typed.addView(shown, -1, -1);
+    input = new EditText(a); // görünmez: yazılan kutularda gösterilir
+    input.setBackground(null);
+    input.setTextColor(0);
+    input.setCursorVisible(false);
+    input.setLongClickable(false);
+    input.setContentDescription("Sevgilinin kodu");
+    input.setInputType(InputType.TYPE_CLASS_NUMBER);
+    input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+    input.setOnFocusChangeListener((v, on) -> shown.focus(on));
+    typed.addView(input, -1, -1);
+    card.addView(typed, Ui.lp(-1, px(58), 0, px(8), 0, 0));
+    connect = ui.primary("Bağlan 💞");
+    enable(false);
+    card.addView(connect, Ui.lp(-1, px(56), 0, px(12), 0, 0));
+    say = ui.center("bebisimmmmmmmmm koduuu soylee banaaa", 13, ui.accent, ui.bold);
+    card.addView(say, Ui.lp(-1, -2, 0, px(10), 0, 0));
+
+    TextView secretButton = ui.center("🔑 Gizli kelimeyle gir", 13.5f, ui.accent, ui.bold);
+    secretButton.setPadding(0, px(12), 0, px(4));
+    Ui.press(secretButton);
+    card.addView(secretButton, -1, -2);
     EditText secret = ui.field("gizli kelime");
     secret.setGravity(Gravity.CENTER);
     secret.setVisibility(View.GONE);
     secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-    card.addView(secret, Ui.lp(-1, px(52), 0, px(10), 0, 0));
+    card.addView(secret, Ui.lp(-1, px(52), 0, px(8), 0, 0));
     TextView enter = ui.primary("Gir");
     enter.setVisibility(View.GONE);
     card.addView(enter, Ui.lp(-1, px(52), 0, px(8), 0, 0));
-    codeView = ui.center("······", 46, ui.fg, ui.black);
-    codeView.setLetterSpacing(.16f);
-    card.addView(codeView, Ui.lp(-1, -2, 0, px(22), 0, 0));
-    hint = ui.center("Kod hazırlanıyor…", 13, Ui.alpha(ui.fg, .7f), ui.semi);
-    card.addView(hint, Ui.lp(-1, -2, 0, px(8), 0, px(16)));
-    input = ui.field("······");
-    input.setGravity(Gravity.CENTER);
-    input.setTextSize(0, 24 * ui.u);
-    input.setLetterSpacing(.3f);
-    input.setInputType(InputType.TYPE_CLASS_NUMBER);
-    input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
-    card.addView(input, Ui.lp(-1, px(60), 0, 0, 0, 0));
-    connect = ui.primary("Bağlan");
-    enable(false);
-    card.addView(connect, Ui.lp(-1, px(56), 0, px(10), 0, 0));
-    say = ui.center("bebisimmmmmmmmm koduuu soylee banaaa", 13, ui.accent, ui.bold);
-    card.addView(say, Ui.lp(-1, -2, 0, px(12), 0, 0));
     col.addView(card, -1, -2);
-    TextView demo = ui.center("Demo sohbet", 14, Color.WHITE, ui.bold);
-    demo.setPadding(px(20), px(12), px(20), px(12));
-    demo.setShadowLayer(6, 0, 1, 0x88000000);
+
+    LinearLayout foot = new LinearLayout(a);
+    foot.setGravity(Gravity.CENTER);
+    TextView demo = ui.center("Demo sohbet", 13.5f, Color.WHITE, ui.bold);
     demo.setOnClickListener(v -> { close(); remember(); a.startDemo(); });
-    col.addView(demo, Ui.lp(-2, -2, 0, px(10), 0, 0));
-    TextView later = ui.center("Sonra", 14, Color.WHITE, ui.bold);
-    later.setPadding(px(20), px(8), px(20), px(8));
-    later.setShadowLayer(6, 0, 1, 0x88000000);
+    TextView later = ui.center("Sonra", 13.5f, Color.WHITE, ui.bold);
     later.setOnClickListener(v -> { close(); remember(); });
-    col.addView(later, -2, -2);
+    for (TextView t : new TextView[]{demo, later}) {
+      t.setBackground(ui.pill(0x33FFFFFF, 99, 0x66FFFFFF));
+      t.setPadding(px(20), px(11), px(20), px(11));
+      Ui.press(t);
+      foot.addView(t, Ui.lp(-2, -2, px(6), 0, px(6), 0));
+    }
+    col.addView(foot, Ui.lp(-1, -2, 0, px(16), 0, 0));
     sc.addView(col);
     view.addView(sc, -1, -1);
     a.root.addView(view, -1, -1);
-    ui.enter(card, 0, 40, .85f, 500, 0);
+    view.setAlpha(0);
+    view.animate().alpha(1).setDuration(350).start();
+    ui.enter(title, 0, 18, .7f, 500, 250);
+    ui.enter(sub, 0, 14, .9f, 450, 340);
+    ui.enter(card, 0, 90, .88f, 620, 380);
+    ui.enter(foot, 0, 24, .9f, 450, 640);
 
     secretButton.setOnClickListener(v -> {
       secret.setVisibility(View.VISIBLE);
@@ -113,7 +149,7 @@ final class Eslesme {
     input.addTextChangedListener(new TextWatcher() {
       public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
       public void onTextChanged(CharSequence s, int x, int y, int z) { }
-      public void afterTextChanged(Editable s) { enable(s.length() == 6 && !joining); }
+      public void afterTextChanged(Editable s) { shown.set(s.toString()); enable(s.length() == 6 && !joining); }
     });
     connect.setOnClickListener(v -> {
       String other = input.getText().toString();
@@ -138,9 +174,8 @@ final class Eslesme {
     for (Link l : hosts) l.close();
     hosts.clear();
     code = String.valueOf(100000 + new java.security.SecureRandom().nextInt(900000));
-    codeView.setText(code);
+    codeView.set(code);
     hint.setText("Kod hazırlanıyor…");
-    ui.enter(codeView, 0, 0, .5f, 450, 0);
     for (int n = 0; n < SERVERS.length; n++) {
       Link l = new Link("fsl" + code, n);
       l.host = true;
@@ -242,7 +277,7 @@ final class Eslesme {
         JSONObject m = new JSONObject(text), d = m.optJSONObject("payload");
         String type = m.optString("type"), src = m.optString("src");
         if (type.equals("OPEN")) {
-          if (host) hint.setText("Kod hazır ✓");
+          if (host) hint.setText("Kod hazır ✓  kopyalamak için dokun");
           else if (pc == null) offer();
         } else if (type.equals("ID-TAKEN")) {
           if (host) host(); else if (fail != null) fail.run();

@@ -24,7 +24,7 @@ final class Bulanik {
       long now = SystemClock.uptimeMillis();
       float speed = Math.abs(y - oldY) / u / Math.max(16, now - last); // birim / ms
       last = now;
-      float want = speed < .45f ? 0 : Math.min(2.6f, speed * .65f);
+      float want = speed < 1.3f ? 0 : Math.min(2.2f, (speed - .8f) * .7f);
       blur = blur * .6f + want * .4f;
       set(Math.min(8, Math.round(blur / .3f)));
       list.removeCallbacks(clear);

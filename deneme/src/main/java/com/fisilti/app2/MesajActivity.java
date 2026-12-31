@@ -86,7 +86,7 @@ public class MesajActivity extends Activity {
     loadThemes();
     if (tema >= ID.length) tema = 0;
     medium = ui.medium; semi = ui.semi;
-    Bitmap bg = BitmapFactory.decodeResource(getResources(), res("m_bg"));
+    Bitmap bg = Resim.get(getResources(), res("m_bg"), 1);
     getWindow().setStatusBarColor(bg.getPixel(bg.getWidth() / 2, 0));
     getWindow().setNavigationBarColor(bg.getPixel(bg.getWidth() / 2, bg.getHeight() - 1));
 
@@ -310,7 +310,11 @@ public class MesajActivity extends Activity {
     incoming();
     if (Temalar.reopen >= 0) root.post(() -> new Temalar(this).open(true));
     fromCall(getIntent());
+    coverOldLook();
     root.postDelayed(this::welcome, 1500);
+    new Thread(() -> { // gece temalarının küçük resimleri tema ekranı açılmadan hazırlansın
+      for (String id : ID) if (id.matches("w\\d+")) Resim.get(getResources(), getResources().getIdentifier("m_bg_" + id, "drawable", getPackageName()), 4);
+    }).start();
   }
 
   boolean welcoming;
@@ -375,6 +379,7 @@ public class MesajActivity extends Activity {
       if (path.startsWith("receipts/") || path.startsWith("messages/")) ticks();
       else if (path.startsWith("profiles/")) header();
       else if (path.equals("room/skin")) syncSkin();
+      else if (path.startsWith("room/boom_")) handler.postDelayed(() -> playBoom(), 350); // tepki rozeti önce gelsin
       else if (path.equals("room/bgphoto")) applyBackground();
       else if (path.startsWith("gal/")) { if (gallery != null) gallery.refresh(); }
       else if (path.startsWith("alarmack/") && Alarm.yenile != null) Alarm.yenile.run();
@@ -460,14 +465,47 @@ public class MesajActivity extends Activity {
       sp.edit().putLong("skinTs", d.optLong("ts")).apply();
       if (n >= 0) sp.edit().putInt("tema", n).apply();
     }
-    if (sp.getInt("tema", 0) != tema && !arama.active()) recreate();
+    if (sp.getInt("tema", 0) != tema && !arama.active()) restyle();
+  }
+
+  private static Bitmap lastLook;
+  private static int lookX, lookY;
+
+  /** Tema değişimi: eski görünümün resmi üstte kalır, yeni ekran hazır olunca yumuşakça kaybolur. */
+  void restyle() {
+    lastLook = null;
+    if (root.getWidth() > 0 && root.getHeight() > 0) try {
+      Bitmap shot = Bitmap.createBitmap(root.getWidth() / 2, root.getHeight() / 2, Bitmap.Config.RGB_565);
+      Canvas c = new Canvas(shot);
+      c.scale(.5f, .5f);
+      root.draw(c);
+      int[] at = new int[2];
+      root.getLocationInWindow(at);
+      lastLook = shot; lookX = at[0]; lookY = at[1];
+    } catch (RuntimeException | OutOfMemoryError e) { }
+    recreate();
+    overridePendingTransition(0, 0);
+  }
+
+  private void coverOldLook() {
+    if (lastLook == null) return;
+    ImageView old = new ImageView(this);
+    old.setImageBitmap(lastLook);
+    old.setScaleType(ImageView.ScaleType.FIT_XY);
+    old.setElevation(px(200));
+    FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(lastLook.getWidth() * 2, lastLook.getHeight() * 2);
+    l.leftMargin = lookX; l.topMargin = lookY;
+    lastLook = null;
+    ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+    decor.addView(old, l);
+    old.postDelayed(() -> old.animate().alpha(0).setDuration(360).withEndAction(() -> decor.removeView(old)).start(), 220);
   }
 
   void applyBackground() {
     File f = new File(getFilesDir(), "arka.jpg");
     Bitmap b = f.exists() ? small(f.getPath(), getResources().getDisplayMetrics().widthPixels) : null;
     if (b == null) {
-      back.setImageBitmap(BitmapFactory.decodeResource(getResources(), res("m_bg")));
+      back.setImageBitmap(Resim.get(getResources(), res("m_bg"), 1));
       back.clearColorFilter();
       return;
     }
@@ -1168,6 +1206,7 @@ public class MesajActivity extends Activity {
     syncSkin();
     applyBackground();
     header();
+    handler.postDelayed(this::playBoom, 900);
     Map<String, JSONObject> recent = sync.recentSignals();
     Arama.forget(recent.values());
     for (Map.Entry<String, JSONObject> e : recent.entrySet()) arama.onSignal(e.getKey(), e.getValue());
@@ -1413,6 +1452,7 @@ public class MesajActivity extends Activity {
         float[] at = inRoot(v, v.chipBox.centerX(), v.chipBox.centerY());
         setReaction(i, em);
         Patlama.burst(MesajActivity.this, at[0], at[1], em);
+        shareBoom(m, em);
       }
     });
     v.setOnTouchListener(new Kaydir(this, g, i));
@@ -1539,8 +1579,42 @@ public class MesajActivity extends Activity {
     Patlama.fly(this, emoji, x, y, to[0], to[1], strong, () -> {
       if (i >= list.length() || list.optJSONObject(i) != m) return;
       setReaction(i, emoji);
-      if (strong) Patlama.burst(this, to[0], to[1], emoji); else glow(m);
+      if (strong) { Patlama.burst(this, to[0], to[1], emoji); shareBoom(m, emoji); } else glow(m);
     });
+  }
+
+  /** Patlama sevgilimin ekranında da olsun (benim seçtiğim emoji ve animasyonla). */
+  private void shareBoom(JSONObject m, String emoji) {
+    if (demo || getSharedPreferences("mesaj", 0).getString("oda", null) == null) return;
+    try {
+      sync.write("room/boom_" + sync.id, new JSONObject().put("by", sync.id).put("ts", System.currentTimeMillis())
+          .put("msg", m.optString("id")).put("e", emoji).put("fx", Patlama.chosen(this)));
+    } catch (JSONException e) { }
+  }
+
+  private void playBoom() {
+    if (!Bildirim.visible || sync == null) return;
+    JSONObject boom = null;
+    for (Iterator<String> it = sync.docs.keys(); it.hasNext(); ) {
+      String key = it.next();
+      if (!key.startsWith("room/boom_") || key.equals("room/boom_" + sync.id)) continue;
+      JSONObject d = sync.docs.optJSONObject(key);
+      if (d != null && (boom == null || d.optLong("ts") > boom.optLong("ts"))) boom = d;
+    }
+    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+    if (boom == null || boom.optLong("ts") <= sp.getLong("boomTs", 0)) return;
+    sp.edit().putLong("boomTs", boom.optLong("ts")).apply();
+    if (System.currentTimeMillis() - boom.optLong("ts") > 86_400_000L) return;
+    float x = root.getWidth() / 2f, y = root.getHeight() * .45f;
+    String id = boom.optString("msg"), emoji = boom.optString("e"), fx = boom.optString("fx", "gum");
+    for (int i = 0; i < list.length(); i++) {
+      if (id.isEmpty() || !id.equals(list.optJSONObject(i).optString("id"))) continue;
+      Bubble b = bubbleAt(i);
+      if (b == null || overlay != null) break;
+      float[] at = inRoot(b, b.getWidth() / 2f, b.getHeight() / 2f);
+      if (at[1] > px(70) && at[1] < root.getHeight() - px(90)) { x = at[0]; y = at[1]; }
+    }
+    Patlama.burst(this, x, y, emoji, fx);
   }
 
   void react(int i, String emoji) {
