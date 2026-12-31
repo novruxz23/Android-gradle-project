@@ -319,9 +319,9 @@ final class Goruntule {
     if (Build.VERSION.SDK_INT < 29) { a.say("Kaydetmek için Android 10 gerekli"); return false; }
     try {
       ContentValues v = new ContentValues();
-      v.put("_display_name", "Fisilti_" + System.currentTimeMillis() + ".jpg");
+      v.put("_display_name", "A3A_" + System.currentTimeMillis() + ".jpg");
       v.put("mime_type", "image/jpeg");
-      v.put("relative_path", "Pictures/Fisilti");
+      v.put("relative_path", "Pictures/A3A");
       Uri to = a.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
       try (InputStream in = new FileInputStream(path); OutputStream out = a.getContentResolver().openOutputStream(to)) {
         byte[] b = new byte[65536];

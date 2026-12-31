@@ -71,7 +71,7 @@ public class Bildirim extends Service implements Senkron.Dinle {
 
   @Override public int onStartCommand(Intent i, int flags, int startId) {
     Notification n = builder(channel("acik", "Bağlantı", NotificationManager.IMPORTANCE_MIN, true))
-        .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Fisilti2 açık 💗").setContentText("Mesaj, arama ve alarmlar için")
+        .setSmallIcon(R.mipmap.ic_launcher).setContentTitle("A<3A açık 💗").setContentText("Mesaj, arama ve alarmlar için")
         .setContentIntent(open(0, false)).build();
     // Android 14: konum türü yalnızca uygulama açıkken başlatılabilir; olmazsa konumsuz devam
     boolean loc = location(), ok = false;

@@ -27,7 +27,7 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
-  <application android:name=".Hata" android:largeHeap="true" android:label="Fisilti2" android:icon="@mipmap/ic_launcher">
+  <application android:name=".Hata" android:largeHeap="true" android:label="A&lt;3A" android:icon="@mipmap/ic_launcher">
     <activity android:name=".MesajActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:windowSoftInputMode="adjustResize" android:launchMode="singleTask" android:supportsPictureInPicture="true"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" android:screenOrientation="portrait">

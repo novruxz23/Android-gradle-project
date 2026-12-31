@@ -29,7 +29,7 @@ final class Izinler {
       {"🔋 Pil kısıtlaması yok", "Telefon uygulamayı uyutmasın"},
       {"📲 Tam ekran arama", "Kilitliyken de çalsın"},
       {"⏰ Alarm", "Alarm tam vaktinde çalsın"},
-      {"🚀 Otomatik başlatma", "Listede Fisilti2'yi aç"},
+      {"🚀 Otomatik başlatma", "Listede A<3A'yı aç"},
       {"🪟 Diğer izinler", "Kilit ekranında göster ve açılır pencere: izin ver"}};
 
   private final MesajActivity a;
