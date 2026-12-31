@@ -112,19 +112,6 @@ final class Eslesme {
     card.addView(enter, Ui.lp(-1, px(52), 0, px(8), 0, 0));
     col.addView(card, -1, -2);
 
-    LinearLayout foot = new LinearLayout(a);
-    foot.setGravity(Gravity.CENTER);
-    TextView demo = ui.center("Demo sohbet", 13.5f, Color.WHITE, ui.bold);
-    demo.setOnClickListener(v -> { close(); remember(); a.startDemo(); });
-    TextView later = ui.center("Sonra", 13.5f, Color.WHITE, ui.bold);
-    later.setOnClickListener(v -> { close(); remember(); });
-    for (TextView t : new TextView[]{demo, later}) {
-      t.setBackground(ui.pill(0x33FFFFFF, 99, 0x66FFFFFF));
-      t.setPadding(px(20), px(11), px(20), px(11));
-      Ui.press(t);
-      foot.addView(t, Ui.lp(-2, -2, px(6), 0, px(6), 0));
-    }
-    col.addView(foot, Ui.lp(-1, -2, 0, px(16), 0, 0));
     sc.addView(col);
     view.addView(sc, -1, -1);
     a.root.addView(view, -1, -1);
@@ -133,7 +120,6 @@ final class Eslesme {
     ui.enter(title, 0, 18, .7f, 500, 250);
     ui.enter(sub, 0, 14, .9f, 450, 340);
     ui.enter(card, 0, 90, .88f, 620, 380);
-    ui.enter(foot, 0, 24, .9f, 450, 640);
 
     secretButton.setOnClickListener(v -> {
       secret.setVisibility(View.VISIBLE);
@@ -161,8 +147,6 @@ final class Eslesme {
     });
     new Thread(() -> { ice = Rtc.ice(); a.handler.post(this::host); }).start();
   }
-
-  private void remember() { a.getSharedPreferences("mesaj", 0).edit().putBoolean("eslesmeSonra", true).apply(); }
 
   private void enable(boolean on) {
     connect.setEnabled(on);

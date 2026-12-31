@@ -104,7 +104,7 @@ final class Arama {
   void start(boolean video, boolean micOn, boolean camOn) {
     if (c != null) { restore(); return; }
     if (!permitted(video)) return;
-    if (!a.demo && a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); a.openPairing(); return; }
+    if (a.getSharedPreferences("mesaj", 0).getString("oda", null) == null) { a.say("Önce sevgilinle eşleş"); a.openPairing(); return; }
     c = new Call();
     Muzik.get(a).hush();
     c.id = "c_" + Long.toString(System.currentTimeMillis(), 36) + UUID.randomUUID().toString().substring(0, 4);
@@ -120,11 +120,8 @@ final class Arama {
     c.tone.startTone(ToneGenerator.TONE_SUP_RINGTONE);
     Call mine = c;
     timeout(45000, this::hangup);
-    if (a.demo) a.handler.postDelayed(() -> { if (c == mine) live(); }, 2500);
-    else {
-      signal("invite", json("video", video), null);
-      Sunucu.ara(a, false); // karşıda WebView'li uygulama kapalıysa onu da çaldırır
-    }
+    signal("invite", json("video", video), null);
+    Sunucu.ara(a, false); // karşıda WebView'li uygulama kapalıysa onu da çaldırır
   }
 
   private static JSONObject json(Object... kv) {
@@ -134,7 +131,7 @@ final class Arama {
   }
 
   private void signal(String kind, Object data, String to) {
-    if (c == null || a.demo) return;
+    if (c == null) return;
     a.sync.signal(json("from", a.sync.id, "to", to == null ? JSONObject.NULL : to, "call", c.id, "kind", kind,
         "data", data == null ? JSONObject.NULL : data, "ts", System.currentTimeMillis()));
   }
@@ -271,13 +268,6 @@ final class Arama {
     if (c != mine) return;
     a.handler.postDelayed(() -> listen(mine), 120);
     if (c.middle.getVisibility() != View.VISIBLE && c.card.getVisibility() != View.VISIBLE) return;
-    if (a.demo) {
-      // deneme konuşması: sırayla sevgilin ve sen; hece hece yükselip alçalır, arada susulur
-      double t = (SystemClock.elapsedRealtime() - c.since) / 1000.0, turn = t % 9;
-      double voice = Math.sin(t * 2.3) < -.8 ? 0 : (.04 + .3 * Math.abs(Math.sin(t * 7.5))) * (.7 + .3 * Math.random());
-      c.stage.level(turn > .6 && turn < 5 ? voice : 0, !c.muted && turn > 5.8 && turn < 8.4 ? voice * .8 : 0);
-      return;
-    }
     if (c.pc == null) return;
     c.pc.getStats(report -> {
       double me = 0, them = 0;
@@ -297,7 +287,7 @@ final class Arama {
     if (c != mine) return;
     long s = (SystemClock.elapsedRealtime() - c.since) / 1000;
     String t = String.format(Locale.US, "%02d:%02d", s / 60, s % 60);
-    c.status.setText(a.demo ? "Demo arama · " + t : t);
+    c.status.setText(t);
     c.topName.setText(a.peerName() + "\n" + t);
     label();
     a.handler.postDelayed(() -> clock(mine), 1000);

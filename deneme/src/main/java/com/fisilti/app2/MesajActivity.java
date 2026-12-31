@@ -237,7 +237,6 @@ public class MesajActivity extends Activity {
     arama = new Arama(this);
     try { list = new JSONArray(getSharedPreferences("mesaj", 0).getString("list", "[]")); }
     catch (JSONException e) { list = new JSONArray(); }
-    demo = getSharedPreferences("mesaj", 0).getBoolean("demo", false);
     render();
     sync.dinleyen.add(listener);
     root.addOnLayoutChangeListener((v, l, t, r, b2, a, b3, c, d) -> tall = Math.max(tall, b2 - t));
@@ -868,7 +867,6 @@ public class MesajActivity extends Activity {
         if (old == null && d.optJSONObject("file") != null && d.getJSONObject("file").has("asset"))
           sync.pushAsset(d.getJSONObject("file").getString("asset"), d.getJSONObject("file").optString("type"));
         if (changed) sync.write(path, d);
-        if (old == null && demo && !m.optBoolean("gelen")) reply(m);
       }
     } catch (JSONException e) { }
   }
@@ -1010,36 +1008,10 @@ public class MesajActivity extends Activity {
     } catch (Exception e) { say("Kaydedilemedi"); }
   }
 
-  boolean demo;
-
-  /** Sunucuya hiç bağlanmadan, karşıdan yazılıyormuş gibi bir mesaj. */
-  void fake(String key, String text, String quote) {
-    try {
-      JSONObject d = new JSONObject().put("uid", "demo").put("ts", System.currentTimeMillis()).put("text", text);
-      if (quote != null) d.put("reply", new JSONObject().put("t", quote));
-      sync.receive(new JSONObject().put("t", "w").put("p", "messages/demo" + key).put("d", d).toString());
-    } catch (JSONException e) { }
-  }
-
-  void reply(JSONObject m) {
-    String[] words = {"Seni çok özledim 🥺", "Hehe 💗", "Akşam konuşalım mı?", "Sen ne yapıyorsun? 🎀"};
-    String text = m.has("img") ? "Çok güzel çıkmışsın 🥰" : m.has("voice") ? "Sesin ne tatlı 💗" : words[(int) (Math.random() * words.length)];
-    handler.postDelayed(() -> { if (demo) fake(Long.toString(System.nanoTime(), 36), text, null); }, 1200);
-  }
-
-  void startDemo() {
-    demo = true;
-    getSharedPreferences("mesaj", 0).edit().putBoolean("demo", true).apply();
-    fake("1", "Merhaba sevgilim 💗", null);
-    fake("2", "Bu demo sohbet, istediğini dene 🎀", null);
-    fake("3", "Uzun bas: tepki, yanıtla, sil. Fotoğraf ve ses de at!", "Merhaba sevgilim 💗");
-  }
-
-  /** Gerçek sohbete geçmeden önce demo mesajları silinir; asla karşıya gitmez. */
+  /** Eski sürümdeki demo sohbetten kalan mesajlar silinir; asla karşıya gitmez. */
   void endDemo() {
     SharedPreferences sp = getSharedPreferences("mesaj", 0);
     if (!sp.getBoolean("demo", false)) return;
-    demo = false;
     for (int i = list.length() - 1; i >= 0; i--) {
       JSONObject m = list.optJSONObject(i);
       if (m.optBoolean("demo") || m.optString("id").startsWith("demo")) list.remove(i);
@@ -1152,16 +1124,11 @@ public class MesajActivity extends Activity {
     SharedPreferences sp = getSharedPreferences("mesaj", 0);
     if (sp.getString("oda", null) != null) {
       endDemo(); sync.start(sp.getString("oda", null)); watch(); return; }
-    if (pairing != null && pairing.active()) return;
-    // tema değişince ekran yeniden kurulur; "Demo" ya da "Sonra" diyene kodu tekrar sorma (menüde "Eşleş" var)
-    if (sp.getBoolean("eslesmeSonra", false) || sp.getBoolean("demo", false) || pairAsked) return;
-    openPairing();
+    endDemo();
+    if (pairing == null || !pairing.active()) openPairing(); // eşleşmeden uygulamaya girilmez
   }
 
-  static boolean pairAsked;
-
   void openPairing() {
-    pairAsked = true;
     close();
     pairing = new Eslesme(this);
     pairing.open();
@@ -1241,7 +1208,6 @@ public class MesajActivity extends Activity {
   }
 
   void push(JSONObject m) {
-    if (demo) try { m.put("demo", true); } catch (JSONException e) { }
     if (m.has("voice") || m.has("img") || m.has("lat") || m.has("file") || m.has("gift") || m.has("stk"))
       Mini.send(this, m.has("voice") ? Mini.VOICE : m.has("img") ? Mini.PHOTO : m.has("lat") ? Mini.PIN : m.has("file") ? Mini.FILE
         : m.has("gift") ? Mini.GIFT : Mini.SPARKLE);
@@ -1584,7 +1550,7 @@ public class MesajActivity extends Activity {
 
   /** Patlama sevgilimin ekranında da olsun (benim seçtiğim emoji ve animasyonla). */
   private void shareBoom(JSONObject m, String emoji) {
-    if (demo || getSharedPreferences("mesaj", 0).getString("oda", null) == null) return;
+    if (getSharedPreferences("mesaj", 0).getString("oda", null) == null) return;
     try {
       sync.write("room/boom_" + sync.id, new JSONObject().put("by", sync.id).put("ts", System.currentTimeMillis())
           .put("msg", m.optString("id")).put("e", emoji).put("fx", Patlama.chosen(this)));
@@ -1645,7 +1611,7 @@ public class MesajActivity extends Activity {
 
   @Override public void onBackPressed() {
     if (arama.fullScreen()) { arama.mini(true); return; }
-    if (pairing != null && pairing.active()) { pairing.close(); return; }
+    if (pairing != null && pairing.active()) { moveTaskToBack(true); return; }
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
     if (overlay != null && gallery != null && overlay == gallery.view && gallery.geriTusu()) return;
     if (panels.plusOpen()) { panels.plusClose(null); return; }
@@ -2610,7 +2576,7 @@ public class MesajActivity extends Activity {
       c.drawText(time, w - 37 * u, mid + (8 - 4 * metaT) * u, p);
       p.setTextAlign(Paint.Align.LEFT);
       if (in) { chip(c, w, h); return; }
-      char state = demo || msg.optBoolean("demo") ? 'r' : msg.has("id") ? sync.tick(msg.optString("id"), msg.optLong("ts")) : 'w';
+      char state = msg.has("id") ? sync.tick(msg.optString("id"), msg.optLong("ts")) : 'w';
       c.save(); c.translate(w - 34 * u, mid - 7 * u); c.scale(.86f * u, .86f * u);
       Path tick = new Path();
       if (state == 'w') { // henüz sunucuya ulaşmadı: saat
