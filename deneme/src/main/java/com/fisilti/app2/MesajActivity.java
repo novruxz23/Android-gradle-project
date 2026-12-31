@@ -131,9 +131,6 @@ public class MesajActivity extends Activity {
     feed.setClipChildren(false);
     feed.setClipToPadding(false);
     scroll.addView(feed);
-    scroll.setVerticalFadingEdgeEnabled(true); // mesajlar çubukların kenarında düz çizgiyle kesilmesin
-    scroll.setFadingEdgeLength(px(20));
-    if (Build.VERSION.SDK_INT >= 31) new Bulanik(scroll, u);
     col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
     rbar = new LinearLayout(this);
@@ -2334,7 +2331,7 @@ public class MesajActivity extends Activity {
     Bubble(Context c, JSONObject m, boolean first) {
       super(c);
       msg = m;
-      if (m.has("stk")) sticker = BitmapFactory.decodeFile(m.optString("stk"));
+      if (m.has("stk")) sticker = Resim.file(m.optString("stk"), px(128));
       text = m.optString("text");
       time = (m.has("edited") ? "düzenlendi · " : "") + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
       quote = m.optString("reply");
@@ -2344,7 +2341,7 @@ public class MesajActivity extends Activity {
       emoji = a.equals(b) ? b : a + b;
       count = (a.isEmpty() ? 0 : 1) + (b.isEmpty() ? 0 : 1);
       this.first = first;
-      if (m.has("img") && !hidden) photo = BitmapFactory.decodeFile(m.optString("img"));
+      if (m.has("img") && !hidden) photo = Resim.file(m.optString("img"), px(240));
       tp.setTypeface(medium); tp.setTextSize(16.5f * u); tp.setColor(Color.WHITE);
       setContentDescription(text + " " + time);
       if (m.has("gift")) {
@@ -2378,19 +2375,11 @@ public class MesajActivity extends Activity {
       albumPaths = new ArrayList<>();
       for (int i = from; i < from + count; i++) albumPaths.add(list.optJSONObject(i).optString("img"));
       tiles = new Bitmap[Math.min(4, count)];
-      BitmapFactory.Options o = new BitmapFactory.Options();
-      o.inSampleSize = 4;
-      for (int i = 0; i < tiles.length; i++) tiles[i] = BitmapFactory.decodeFile(albumPaths.get(i), o);
+      for (int i = 0; i < tiles.length; i++) tiles[i] = Resim.file(albumPaths.get(i), px(124));
       photo = null;
     }
 
-    private void picture(Canvas c, Bitmap b, RectF dst, float radius) {
-      Path clip = new Path();
-      clip.addRoundRect(dst, radius, radius, Path.Direction.CW);
-      c.save(); c.clipPath(clip);
-      cover(c, b, dst);
-      c.restore();
-    }
+    private void picture(Canvas c, Bitmap b, RectF dst, float radius) { rounded(c, b, dst, radius); }
 
     /** Yanıtlanan resmin üstüne mi dokunuldu? */
     boolean onQuote(float x, float y) {
@@ -2470,6 +2459,47 @@ public class MesajActivity extends Activity {
           layout.getHeight() + px(fits ? 21 : 38) + (quote.isEmpty() ? 0 : px(shot != null ? 148 : 47)) + extra());
     }
 
+    private Bitmap shell(int w, int h, float tr, float br, int color) {
+      String key = w + "x" + h + ":" + (int) tr + ":" + (int) br + ":" + color;
+      Bitmap b = Resim.shells.get(key);
+      if (b != null) return b;
+      b = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+      Canvas c = new Canvas(b);
+      float big = 21 * u;
+      Paint q = new Paint(1);
+      Path shape = new Path();
+      shape.addRoundRect(new RectF(u / 2, u / 2, w - u / 2, h - u / 2),
+          new float[]{big, big, tr, tr, br, br, big, big}, Path.Direction.CW);
+      q.setStyle(Paint.Style.STROKE); q.setColor(0x0CB03C78);
+      c.save(); c.translate(0, 2 * u);
+      for (int i = 1; i <= 4; i++) { q.setStrokeWidth(i * 3 * u); c.drawPath(shape, q); }
+      c.restore();
+      q.setStyle(Paint.Style.FILL); q.setColor(color); c.drawPath(shape, q);
+      c.save(); c.clipPath(shape); c.translate(0, u);
+      q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(u); q.setColor(0xB3FFFFFF); c.drawPath(shape, q);
+      c.restore();
+      q.setStyle(Paint.Style.STROKE); q.setStrokeWidth(u); q.setColor(0x99FFFFFF); c.drawPath(shape, q);
+      b.prepareToDraw();
+      Resim.shells.put(key, b);
+      return b;
+    }
+
+    /** Köşeleri yuvarlak resim: kırpma yerine boyama (kaydırırken çok daha ucuz). */
+    private void rounded(Canvas c, Bitmap b, RectF dst, float radius) {
+      if (b == null) return;
+      BitmapShader s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+      float k = Math.max(dst.width() / b.getWidth(), dst.height() / b.getHeight());
+      Matrix m = new Matrix();
+      m.setScale(k, k);
+      m.postTranslate(dst.centerX() - b.getWidth() * k / 2, dst.centerY() - b.getHeight() * k / 2);
+      s.setLocalMatrix(m);
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(Color.BLACK);
+      p.setShader(s);
+      c.drawRoundRect(dst, radius, radius, p);
+      p.setShader(null);
+    }
+
     @Override protected void onDraw(Canvas c) {
       float w = getWidth(), h = getHeight() - extra(), big = 21 * u, small = 6 * u;
       float tr = first ? big : small, br = isLast ? big : small;
@@ -2485,19 +2515,9 @@ public class MesajActivity extends Activity {
         chip(c, w, h);
         return;
       }
-      Path shape = new Path();
-      shape.addRoundRect(new RectF(u / 2, u / 2, w - u / 2, h - u / 2),
-          new float[]{big, big, tr, tr, br, br, big, big}, Path.Direction.CW);
-      p.setStyle(Paint.Style.STROKE); p.setColor(0x0CB03C78);
-      c.save(); c.translate(0, 2 * u);
-      for (int i = 1; i <= 4; i++) { p.setStrokeWidth(i * 3 * u); c.drawPath(shape, p); }
-      c.restore();
       boolean in = msg.optBoolean("gelen");
-      p.setStyle(Paint.Style.FILL); p.setColor(MINE[tema]); c.drawPath(shape, p); // iki taraf da aynı okunaklı renkte
-      c.save(); c.clipPath(shape); c.translate(0, u);
-      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0xB3FFFFFF); c.drawPath(shape, p);
-      c.restore();
-      p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(u); p.setColor(0x99FFFFFF); c.drawPath(shape, p);
+      p.setColor(Color.BLACK);
+      c.drawBitmap(shell((int) w, (int) h, tr, br, MINE[tema]), 0, 0, p); // iki taraf da aynı okunaklı renkte
       p.setStyle(Paint.Style.FILL);
       if (msg.has("voice")) {
         voice(c, w);
@@ -2520,34 +2540,21 @@ public class MesajActivity extends Activity {
         file(c, w);
       } else if (tiles != null) {
         float size = (w - 11 * u) / 2;
-        Path clip = new Path();
-        float tall = tiles.length == 2 ? size : size * 2 + 3 * u;
-        clip.addRoundRect(new RectF(4 * u, 4 * u, w - 4 * u, 4 * u + tall), 17 * u, 17 * u, Path.Direction.CW);
-        c.save(); c.clipPath(clip);
         for (int i = 0; i < tiles.length; i++) {
           float x = 4 * u + (i % 2) * (size + 3 * u), y = 4 * u + (i / 2) * (size + 3 * u);
           RectF dst = new RectF(x, y, x + size, y + size);
           if (tiles.length == 3 && i == 2) dst.right = w - 4 * u; // üçüncü fotoğraf alt sırayı kaplar
-          cover(c, tiles[i], dst);
+          rounded(c, tiles[i], dst, 12 * u);
           if (i == 3 && albumPaths.size() > 4) {
-            p.setColor(0x99000000); c.drawRect(dst, p);
+            p.setColor(0x99000000); c.drawRoundRect(dst, 12 * u, 12 * u, p);
             p.setColor(Color.WHITE); p.setTypeface(ui.bold); p.setTextSize(30 * u); p.setTextAlign(Paint.Align.CENTER);
             c.drawText("+" + (albumPaths.size() - 4), dst.centerX(), dst.centerY() + 10 * u, p);
             p.setTextAlign(Paint.Align.LEFT);
           }
         }
-        c.restore();
       } else if (photo != null) {
         RectF dst = new RectF(4 * u, 4 * u, w - 4 * u, h - 22 * u);
-        Path clip = new Path();
-        clip.addRoundRect(dst, 17 * u, 17 * u, Path.Direction.CW);
-        float s = Math.max(dst.width() / photo.getWidth(), dst.height() / photo.getHeight());
-        float cw = dst.width() / s, ch = dst.height() / s;
-        int sx = (int) ((photo.getWidth() - cw) / 2), sy = (int) ((photo.getHeight() - ch) / 2);
-        c.save(); c.clipPath(clip);
-        p.setColor(Color.BLACK); // önceki çerçeve boyasının saydamlığı fotoğrafa geçmesin
-        c.drawBitmap(photo, new Rect(sx, sy, sx + (int) cw, sy + (int) ch), dst, p);
-        c.restore();
+        rounded(c, photo, dst, 17 * u);
         if (msg.has("vid")) {
           p.setColor(Color.WHITE); p.setTextSize(44 * u); p.setTextAlign(Paint.Align.CENTER);
           c.drawText("▶", dst.centerX(), dst.centerY() + 15 * u, p);
@@ -2576,12 +2583,8 @@ public class MesajActivity extends Activity {
           y += 148 * u;
         } else if (!quote.isEmpty()) {
           RectF box = new RectF(16 * u, y, w - 16 * u, y + 42 * u);
-          Path clip = new Path();
-          clip.addRoundRect(box, 10 * u, 10 * u, Path.Direction.CW);
-          c.save(); c.clipPath(clip);
-          p.setColor(0x33FFFFFF); c.drawRect(box, p);
-          p.setColor(CHIP[tema]); c.drawRect(box.left, box.top, box.left + 3 * u, box.bottom, p);
-          c.restore();
+          p.setColor(0x33FFFFFF); c.drawRoundRect(box, 10 * u, 10 * u, p);
+          p.setColor(CHIP[tema]); c.drawRoundRect(box.left + 4 * u, box.top + 7 * u, box.left + 7 * u, box.bottom - 7 * u, 2 * u, 2 * u, p);
           p.setColor(Color.WHITE); p.setTypeface(font(700)); p.setTextSize(12 * u);
           c.drawText(in ? "" : "Sen", 27 * u, y + 16 * u, p);
           TextPaint q = new TextPaint(tp);
