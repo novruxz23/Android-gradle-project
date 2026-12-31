@@ -1130,7 +1130,10 @@ public class MesajActivity extends Activity {
     watch();
   }
 
-  void watch() { Bildirim.baslat(this); }
+  void watch() {
+    Bildirim.baslat(this);
+    Sunucu.kaydet(this);
+  }
 
   Izinler izinler;
 

@@ -44,6 +44,9 @@ final class Senkron {
   private boolean peer;
   private Thread thread;
   private String room;
+  private volatile long heard;
+  /** Cevap bekleyen aramam: karşı telefon sonradan bağlanırsa yeniden çaldırılır. */
+  JSONObject ringing;
 
   /** Karşıdan gelen son durum bilgisi. */
   JSONObject pp = new JSONObject();
@@ -62,6 +65,12 @@ final class Senkron {
   }
 
   private void keep() { sp.edit().putString("docs", docs.toString()).putString("waiting", waiting.toString()).putString("media", media.toString()).apply(); }
+
+  /** Sunucudan ses çıkmıyorsa bağlantı kapatılır; döngü hemen yenisini açar. */
+  void wake() {
+    Soket s = ws;
+    if (s != null && System.currentTimeMillis() - heard > 10000) s.close();
+  }
 
   /** Demo bittiğinde: her şeyi unut. */
   void clear() { docs = new JSONObject(); waiting = new JSONObject(); media = new JSONObject(); keep(); }
@@ -91,6 +100,9 @@ final class Senkron {
 
   /** Arama sinyali: saklanmaz. */
   void signal(JSONObject d) {
+    String kind = d.optString("kind");
+    if (kind.equals("invite")) ringing = d;
+    else if (kind.equals("cancel") || kind.equals("end")) ringing = null;
     send("{\"t\":\"w\",\"p\":\"signals/s" + UUID.randomUUID().toString().replace("-", "") + "\",\"d\":" + d + "}");
   }
 
@@ -113,6 +125,7 @@ final class Senkron {
         try (Soket s = new Soket(SUNUCU + r + "&id=" + id)) {
           if (dead || Thread.currentThread() != thread) return;
           ws = s;
+          heard = System.currentTimeMillis();
           main.post(() -> {
             List<String> all = new ArrayList<>();
             for (Iterator<String> it = waiting.keys(); it.hasNext(); ) all.add(it.next());
@@ -120,6 +133,7 @@ final class Senkron {
           });
           while (!dead && Thread.currentThread() == thread) {
             Object got = s.read();
+            heard = System.currentTimeMillis();
             if (got instanceof byte[]) chunk((byte[]) got); // dosya parçası: diske, okuma iş parçacığında
             else {
               String text = (String) got;
@@ -277,6 +291,7 @@ final class Senkron {
         }
         send(new JSONObject().put("t", "sync").put("s", out).toString());
         presence();
+        if (ringing != null && System.currentTimeMillis() - ringing.optLong("ts") < 45000) signal(ringing);
         for (Dinle l : dinleyen) l.durum();
         return;
       }

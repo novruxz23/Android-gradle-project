@@ -121,7 +121,7 @@ final class Arama {
     Call mine = c;
     timeout(45000, this::hangup);
     signal("invite", json("video", video), null);
-    Sunucu.ara(a, false); // karşıda WebView'li uygulama kapalıysa onu da çaldırır
+    Sunucu.ara(a, false); // karşı telefon uyuyorsa Firebase ile uyandırılır
   }
 
   private static JSONObject json(Object... kv) {
@@ -156,6 +156,7 @@ final class Arama {
     if (kind.equals("accept")) {
       if (!c.out || c.peer != null) return;
       c.peer = from;
+      a.sync.ringing = null;
       connecting();
       makePc();
       c.pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO, both());
@@ -1095,6 +1096,7 @@ final class Arama {
   private void close(String status) {
     Call x = c;
     if (x == null) return;
+    a.sync.ringing = null;
     a.handler.removeCallbacks(hide);
     hideable = hidden = false;
     if (x.out) record(status, x.live ? (SystemClock.elapsedRealtime() - x.since) / 1000 : 0);

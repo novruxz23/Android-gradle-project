@@ -4,14 +4,15 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.*;
 import java.net.*;
 import java.util.UUID;
 import org.json.*;
 
 /**
- * Sunucunun HTTP uçları. Yalnızca karşıdaki telefonda WebView'li A3A varsa kullanılır:
- * Fisilti2 - Fisilti2 arasında her şey WebSocket'ten gider.
+ * Sunucunun HTTP uçları: Firebase kaydı, uyuyan telefonu uyandırma ve WebView'li A3A'nın alarm kuyruğu.
+ * Mesajların kendisi WebSocket'ten gider.
  */
 final class Sunucu {
   private static final String ADRES = "https://a3a-turn.eliyevnovruz001.workers.dev";
@@ -19,6 +20,24 @@ final class Sunucu {
   static boolean gerekli(Context c) {
     SharedPreferences sp = c.getSharedPreferences("mesaj", 0);
     return sp.getString("oda", null) != null && !sp.getBoolean("peerF2", false);
+  }
+
+  private static boolean paired(Context c) { return c.getSharedPreferences("mesaj", 0).getString("oda", null) != null; }
+
+  /** Karşı taraf beni uyandırabilsin diye telefonun Firebase adresi sunucuya yazılır. */
+  static void kaydet(Context c) {
+    if (!paired(c)) return;
+    Context app = c.getApplicationContext();
+    Senkron.get(app); // kimlik oluşsun
+    try {
+      FirebaseMessaging.getInstance().getToken().addOnSuccessListener(t -> new Thread(() -> {
+        try {
+          if (post(app, "/kayit", new JSONObject().put("token", t)) == null)
+            new Handler(Looper.getMainLooper()).post(() ->
+                android.widget.Toast.makeText(app, "Bildirim kaydı reddedildi: sunucuyu sıfırla", android.widget.Toast.LENGTH_LONG).show());
+        } catch (Exception e) { }
+      }).start());
+    } catch (Exception e) { }
   }
 
   private static JSONObject post(Context c, String path, JSONObject body) throws Exception {
@@ -39,7 +58,7 @@ final class Sunucu {
   }
 
   static void ara(Context c, boolean iptal) {
-    if (!gerekli(c)) return;
+    if (!paired(c)) return;
     new Thread(() -> {
       try { post(c, "/ara", iptal ? new JSONObject().put("iptal", true) : new JSONObject()); } catch (Exception e) { }
     }).start();
@@ -63,7 +82,7 @@ final class Sunucu {
   }
 
   static void alarmGonder(Context c, JSONObject komut) {
-    if (!gerekli(c)) return;
+    if (!paired(c)) return;
     new Thread(() -> {
       try { post(c, "/alarm", new JSONObject().put("komut", komut)); } catch (Exception e) { }
     }).start();

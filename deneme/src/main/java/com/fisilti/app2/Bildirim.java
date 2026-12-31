@@ -28,11 +28,12 @@ public class Bildirim extends Service implements Senkron.Dinle {
   private static final Runnable ringStop = () -> quiet();
   private static final Handler main = new Handler(Looper.getMainLooper());
 
-  static void baslat(Context c) {
+  static boolean baslat(Context c) {
     try {
       Intent i = new Intent(c, Bildirim.class);
       if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
-    } catch (Exception e) { }
+      return true;
+    } catch (Exception e) { return false; }
   }
 
   @Override public IBinder onBind(Intent i) { return null; }
