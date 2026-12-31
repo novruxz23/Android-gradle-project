@@ -319,7 +319,7 @@ public class MesajActivity extends Activity {
 
   /** İlk girişte: önce ad, sonra fotoğraf. */
   private void welcome() {
-    if (isFinishing() || overlay != null || arama.active() || pairing != null && pairing.active()) return;
+    if (isFinishing() || overlay != null || arama.active() || pairing != null && pairing.active() || izinler != null && izinler.active()) return;
     SharedPreferences sp = getSharedPreferences("mesaj", 0);
     if (!sp.getString("name", "").trim().isEmpty() || sp.getBoolean("welcomed", false)) return;
     panels.welcome();
@@ -607,20 +607,6 @@ public class MesajActivity extends Activity {
     if (code == 3 && any) camera();
     if (code == 8 && gallery != null && overlay != null && overlay == gallery.view) gallery.allowed(any);
     if (code == 4 && any) location(liveAsked);
-    if (code == 7 && sync != null && getSharedPreferences("mesaj", 0).getString("oda", null) != null) {
-      Bildirim.baslat(this);
-      battery();
-    }
-  }
-
-  /** Telefon uygulamayı uyutursa arama ve alarm gelmez: bir kez izin istenir. */
-  private void battery() {
-    SharedPreferences sp = getSharedPreferences("mesaj", 0);
-    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
-    if (sp.getBoolean("pilSoruldu", false) || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
-    sp.edit().putBoolean("pilSoruldu", true).apply();
-    try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
-    catch (Exception e) { }
   }
 
   ImageView image(int res) {
@@ -1144,20 +1130,15 @@ public class MesajActivity extends Activity {
     watch();
   }
 
-  void watch() {
-    SharedPreferences sp = getSharedPreferences("mesaj", 0);
+  void watch() { Bildirim.baslat(this); }
+
+  Izinler izinler;
+
+  /** Bütün izinler verildi: servis yeni izinlerle tazelenir, ilk giriş soruları gelir. */
+  void permitted() {
+    if (getSharedPreferences("mesaj", 0).getString("oda", null) == null) return;
     Bildirim.baslat(this);
-    List<String> need = new ArrayList<>();
-    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
-      need.add("android.permission.POST_NOTIFICATIONS");
-    if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-      need.add(Manifest.permission.ACCESS_FINE_LOCATION);
-      need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-    }
-    if (!need.isEmpty() && !sp.getBoolean("izinSoruldu", false)) {
-      sp.edit().putBoolean("izinSoruldu", true).apply();
-      requestPermissions(need.toArray(new String[0]), 7);
-    } else battery();
+    handler.postDelayed(this::welcome, 600);
   }
 
   @Override protected void onResume() {
@@ -1176,6 +1157,8 @@ public class MesajActivity extends Activity {
     Map<String, JSONObject> recent = sync.recentSignals();
     Arama.forget(recent.values());
     for (Map.Entry<String, JSONObject> e : recent.entrySet()) arama.onSignal(e.getKey(), e.getValue());
+    if (izinler == null) izinler = new Izinler(this);
+    izinler.kontrol();
   }
 
   @Override protected void onPause() {
@@ -1611,6 +1594,7 @@ public class MesajActivity extends Activity {
 
   @Override public void onBackPressed() {
     if (arama.fullScreen()) { arama.mini(true); return; }
+    if (izinler != null && izinler.active()) { moveTaskToBack(true); return; }
     if (pairing != null && pairing.active()) { moveTaskToBack(true); return; }
     if (stickers.getVisibility() == View.VISIBLE) { stickers.setVisibility(View.GONE); return; }
     if (overlay != null && gallery != null && overlay == gallery.view && gallery.geriTusu()) return;
@@ -1643,7 +1627,7 @@ public class MesajActivity extends Activity {
       Rect area = new Rect();
       swipeable = petals == null && scroll != null && scroll.getGlobalVisibleRect(area) && area.contains((int) e.getRawX(), (int) e.getRawY())
           && overlay == null && stickers.getVisibility() != View.VISIBLE && recBar.getVisibility() != View.VISIBLE
-          && !arama.fullScreen() && (pairing == null || !pairing.active());
+          && !arama.fullScreen() && (pairing == null || !pairing.active()) && (izinler == null || !izinler.active());
       downX = e.getX(); downY = e.getY(); downAt = e.getEventTime();
     } else if (petals != null && petals.dragging()) {
       float far = (downX - e.getX()) / (root.getWidth() * .22f);
