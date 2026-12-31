@@ -54,7 +54,7 @@ final class Eslesme {
     TextView title = ui.center("A<3A", 40, Color.WHITE, ui.black);
     title.setShadowLayer(16, 0, 4, 0x55500030);
     col.addView(title, -1, -2);
-    TextView sub = ui.center("Sadece ikinize özel 💗", 14.5f, 0xF2FFFFFF, ui.semi);
+    TextView sub = ui.center("Sadece ikimiz için 💗", 14.5f, 0xF2FFFFFF, ui.semi);
     col.addView(sub, Ui.lp(-1, -2, 0, 0, 0, px(16)));
 
     LinearLayout card = new LinearLayout(a);

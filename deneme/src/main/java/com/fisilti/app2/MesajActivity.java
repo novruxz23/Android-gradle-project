@@ -126,6 +126,7 @@ public class MesajActivity extends Activity {
 
     scroll = new ScrollView(this);
     feed = new LinearLayout(this);
+    if (Build.VERSION.SDK_INT >= 31) new Bulanik(scroll, u);
     feed.setOrientation(LinearLayout.VERTICAL);
     feed.setPadding(px(16), px(14), px(18), px(14));
     feed.setClipChildren(false);
@@ -2331,7 +2332,7 @@ public class MesajActivity extends Activity {
     Bubble(Context c, JSONObject m, boolean first) {
       super(c);
       msg = m;
-      if (m.has("stk")) sticker = Resim.file(m.optString("stk"), px(128));
+      if (m.has("stk")) sticker = Resim.file(m.optString("stk"));
       text = m.optString("text");
       time = (m.has("edited") ? "düzenlendi · " : "") + new SimpleDateFormat("HH:mm", Locale.US).format(new Date(m.optLong("ts")));
       quote = m.optString("reply");
@@ -2341,7 +2342,7 @@ public class MesajActivity extends Activity {
       emoji = a.equals(b) ? b : a + b;
       count = (a.isEmpty() ? 0 : 1) + (b.isEmpty() ? 0 : 1);
       this.first = first;
-      if (m.has("img") && !hidden) photo = Resim.file(m.optString("img"), px(240));
+      if (m.has("img") && !hidden) photo = Resim.file(m.optString("img"));
       tp.setTypeface(medium); tp.setTextSize(16.5f * u); tp.setColor(Color.WHITE);
       setContentDescription(text + " " + time);
       if (m.has("gift")) {
@@ -2375,7 +2376,7 @@ public class MesajActivity extends Activity {
       albumPaths = new ArrayList<>();
       for (int i = from; i < from + count; i++) albumPaths.add(list.optJSONObject(i).optString("img"));
       tiles = new Bitmap[Math.min(4, count)];
-      for (int i = 0; i < tiles.length; i++) tiles[i] = Resim.file(albumPaths.get(i), px(124));
+      for (int i = 0; i < tiles.length; i++) tiles[i] = Resim.file(albumPaths.get(i));
       photo = null;
     }
 

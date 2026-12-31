@@ -17,24 +17,27 @@ final class Resim {
     @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount() / 1024; }
   };
 
-  private static final LruCache<String, Bitmap> FILES = new LruCache<String, Bitmap>(48 * 1024) {
+  private static final LruCache<String, Bitmap> FILES = new LruCache<String, Bitmap>((int) (Runtime.getRuntime().maxMemory() / 1024 / 3)) {
     @Override protected int sizeOf(String key, Bitmap b) { return b.getByteCount() / 1024; }
   };
 
-  /** Sohbetteki fotoğraf: kısa kenarı en az size olacak kadar küçültülür. */
-  static Bitmap file(String path, int size) {
-    File f = new File(path);
-    String key = path + ":" + size + ":" + f.lastModified();
+  /** Sohbetteki fotoğraf: tam boyutunda, bir kez çözülüp saklanır. */
+  static Bitmap file(String path) {
+    String key = path + ":" + new File(path).lastModified();
     Bitmap b = FILES.get(key);
     if (b != null) return b;
     BitmapFactory.Options o = new BitmapFactory.Options();
-    o.inJustDecodeBounds = true;
-    BitmapFactory.decodeFile(path, o);
-    o.inSampleSize = 1;
-    while (Math.min(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= size) o.inSampleSize *= 2;
-    o.inJustDecodeBounds = false;
-    b = BitmapFactory.decodeFile(path, o);
-    if (b != null) { b.prepareToDraw(); FILES.put(key, b); }
+    try { b = BitmapFactory.decodeFile(path, o); }
+    catch (OutOfMemoryError e) { // bellek kalmadıysa yarı boyut
+      FILES.evictAll();
+      o.inSampleSize = 2;
+      b = BitmapFactory.decodeFile(path, o);
+    }
+    if (b != null) {
+      b.setHasMipMap(true); // küçük gösterilirken pürüzsüz ve hızlı
+      b.prepareToDraw();
+      FILES.put(key, b);
+    }
     return b;
   }
 
