@@ -44,7 +44,7 @@ final class Arama {
 
   private static final class Call {
     String id, peer;
-    boolean out, video, camOn, muted, remoteSet, live, mini, pip, sharing, peerMuted, peerCam, peerScreen, accepted;
+    boolean out, video, camOn, muted, remoteSet, live, mini, pip, sharing, peerMuted, peerCam, peerScreen, accepted, speaker;
     long since;
     PeerConnection pc;
     AudioTrack mic;
@@ -313,18 +313,46 @@ final class Arama {
   /* ---- WebRTC ---- */
 
   private synchronized void build() {
-    if (factory == null) factory = PeerConnectionFactory.builder()
+    if (factory != null) return;
+    // bazı telefonların (özellikle Xiaomi) donanım yankı engelleyicisi çalışmıyor: WebRTC'ninki kullanılır
+    org.webrtc.audio.AudioDeviceModule sound = org.webrtc.audio.JavaAudioDeviceModule.builder(a.getApplicationContext())
+        .setUseHardwareAcousticEchoCanceler(false).setUseHardwareNoiseSuppressor(false).createAudioDeviceModule();
+    factory = PeerConnectionFactory.builder()
+        .setAudioDeviceModule(sound)
         .setVideoEncoderFactory(new DefaultVideoEncoderFactory(egl.getEglBaseContext(), true, true))
         .setVideoDecoderFactory(new DefaultVideoDecoderFactory(egl.getEglBaseContext()))
         .createPeerConnectionFactory();
+    sound.release();
+  }
+
+  /** Ses hoparlörden mi, kulaklık / ahizeden mi çıksın. */
+  private void route(boolean speaker) {
+    AudioManager am = a.getSystemService(AudioManager.class);
+    if (android.os.Build.VERSION.SDK_INT < 31) { am.setSpeakerphoneOn(speaker); return; }
+    android.media.AudioDeviceInfo best = null;
+    int score = 0;
+    for (android.media.AudioDeviceInfo d : am.getAvailableCommunicationDevices()) {
+      int t = d.getType(), now;
+      if (speaker) now = t == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? 1 : 0;
+      else now = t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ? 3
+          : t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+              || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET ? 2
+          : t == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE ? 1 : 0;
+      if (now > score) { score = now; best = d; }
+    }
+    if (best != null) am.setCommunicationDevice(best); else am.clearCommunicationDevice();
   }
 
   private void media() {
     build();
     AudioManager am = a.getSystemService(AudioManager.class);
     am.setMode(AudioManager.MODE_IN_COMMUNICATION);
-    am.setSpeakerphoneOn(c.video);
-    c.micSource = factory.createAudioSource(new MediaConstraints());
+    c.speaker = c.video;
+    route(c.speaker);
+    MediaConstraints clean = new MediaConstraints();
+    for (String k : new String[]{"googEchoCancellation", "googNoiseSuppression", "googAutoGainControl", "googHighpassFilter"})
+      clean.mandatory.add(new MediaConstraints.KeyValuePair(k, "true"));
+    c.micSource = factory.createAudioSource(clean);
     c.mic = factory.createAudioTrack("mic", c.micSource);
     c.mic.setEnabled(!c.muted);
   }
@@ -678,12 +706,12 @@ final class Arama {
     v.setContentDescription(label);
     Ui.press(v);
     v.setOnClickListener(x -> action.run());
-    col.addView(v, px(58), px(58));
-    TextView t = ui.center(label, 12.5f, Color.WHITE, ui.bold);
+    boolean incoming = !c.out && !c.accepted, tight = c.live && c.camOn; // altı düğme sığsın
+    col.addView(v, px(tight ? 50 : 58), px(tight ? 50 : 58));
+    TextView t = ui.center(label, tight ? 11 : 12.5f, Color.WHITE, ui.bold);
     t.setShadowLayer(6, 0, 1, 0x99000000);
     col.addView(t, Ui.lp(-2, -2, 0, px(8), 0, 0));
-    boolean incoming = !c.out && !c.accepted;
-    c.buttons.addView(col, Ui.lp(px(incoming ? 110 : 72), -2, px(incoming ? 20 : 1), 0, px(incoming ? 20 : 1), 0));
+    c.buttons.addView(col, Ui.lp(px(incoming ? 110 : tight ? 60 : 72), -2, px(incoming ? 20 : 1), 0, px(incoming ? 20 : 1), 0));
     ui.enter(col, 0, 30, .6f, 420, c.buttons.getChildCount() * 45);
     return v;
   }
@@ -695,6 +723,8 @@ final class Arama {
     boolean early = c.video && !c.live; // görüntülü arama çalarken
     if (c.live || early) button(c.muted ? Ui.I_MICOFF : Ui.I_MIC, c.muted ? "Sesi aç" : "Sessiz", c.muted ? Color.WHITE : glass, c.muted ? ui.accent : Color.WHITE,
         () -> { c.muted = !c.muted; if (c.mic != null) c.mic.setEnabled(!c.muted); buttons(); state(); paint(); });
+    button(Ui.I_SPEAKER, "Hoparlör", c.speaker ? Color.WHITE : glass, c.speaker ? ui.accent : Color.WHITE,
+        () -> { c.speaker = !c.speaker; route(c.speaker); buttons(); });
     if (c.live || early && c.out) button(c.camOn ? Ui.I_CAM : Ui.I_CAMOFF, "Kamera", c.camOn ? Color.WHITE : glass, c.camOn ? ui.accent : Color.WHITE,
         () -> { camera(!c.camOn); buttons(); state(); paint(); });
     if (c.camOn) button(Ui.I_FLIP, "Çevir", glass, Color.WHITE, this::flip);
@@ -755,17 +785,17 @@ final class Arama {
     if (c == null || c.view == null) return;
     boolean scr = peerScreenOn(), cam = peerCamOn();
     c.shown = attach(c.shown, scr ? c.remoteScreen : cam ? c.remote : null, c.far);
-    c.shownPeer = attach(c.shownPeer, scr && cam ? c.remote : null, c.other);
-    boolean video = c.shown != null, small = c.mini || c.pip, dual = anyScreen() && anyCam(), pair = pair();
-    c.view.setBackground((video || dual || pair) && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK})
-        : c.mini ? c.video && c.live || anyScreen() ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : c.stage.back(px(26)) : background());
-    c.stage.setVisibility(video || dual || small ? View.INVISIBLE : View.VISIBLE);
-    c.middle.setVisibility(video || dual || small ? View.GONE : View.VISIBLE);
-    c.topName.setVisibility((video || dual) && !small ? View.VISIBLE : View.GONE);
+    c.shownPeer = attach(c.shownPeer, null, c.other);
+    boolean small = c.mini || c.pip, split = split(), video = c.shown != null || split;
+    c.view.setBackground(video && !small ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Color.BLACK, Color.BLACK})
+        : c.mini ? split || c.video && c.live ? ui.grad(26, Ui.mix(ui.accent, Color.WHITE, .25f), ui.accent) : c.stage.back(px(26)) : background());
+    c.stage.setVisibility(video || small ? View.INVISIBLE : View.VISIBLE);
+    c.middle.setVisibility(video || small ? View.GONE : View.VISIBLE);
+    c.topName.setVisibility(video && !small ? View.VISIBLE : View.GONE);
     c.buttons.setVisibility(small ? View.GONE : View.VISIBLE);
     c.minimize.setVisibility(!small ? View.VISIBLE : View.GONE);
     // kendi mikrofonun kapalıysa: önizlemen varsa onun üstünde rozet, yoksa üstte yazı
-    boolean preview = c.camOn && c.live && !small;
+    boolean preview = (c.camOn || c.sharing) && c.live && !small;
     String muted = c.muted && !preview ? "Mikrofonun kapalı" : c.peerMuted ? a.peerName() + " sessize aldı" : null;
     boolean showPill = muted != null && c.live && !small;
     if (showPill && (c.mutedPill.getVisibility() != View.VISIBLE || !muted.contentEquals(c.mutedPill.getText()))) {
@@ -773,18 +803,25 @@ final class Arama {
       ui.enter(c.mutedPill, 0, -22, .5f, 420, 0);
     }
     c.mutedPill.setVisibility(showPill ? View.VISIBLE : View.GONE);
-    badge(c.meBadge, c.muted && c.live && (preview || small && pair));
-    badge(c.themBadge, c.peerMuted && c.live && small && pair);
+    badge(c.meBadge, c.muted && c.live && (preview || split));
+    badge(c.themBadge, c.peerMuted && c.live && split);
     c.sharePill.setVisibility(c.sharing && !small ? View.VISIBLE : View.GONE);
     if (c.mini) miniSize();
     arrange();
     if (c.pip) a.pipShape(pipRatio());
-    boolean can = (video || dual) && c.live && !small;
+    boolean can = video && c.live && !small;
     if (can != hideable) { hideable = can; controls(true); }
   }
 
-  /** Görüntülü küçük pencere: solda sevgilin, sağda sen (kameralar kapalı olsa da). */
-  private boolean pair() { return (c.mini || c.pip) && c.video && c.live && !anyScreen(); }
+  /**
+   * Solda sevgilin, sağda sen. Görüntülü aramanın küçük penceresinde hep; sesli aramada görüntü ya da
+   * ekran açılınca büyük ekranda da. Herkesin karesinde, paylaşıyorsa ekranı, yoksa kamerası görünür.
+   */
+  private boolean split() {
+    if (!c.live) return false;
+    boolean any = anyCam() || anyScreen();
+    return c.mini || c.pip ? c.video || any : !c.video && any;
+  }
 
   private void badge(ImageView v, boolean on) {
     if (on == (v.getVisibility() == View.VISIBLE)) return;
@@ -877,69 +914,47 @@ final class Arama {
     r.setLayoutParams(new FrameLayout.LayoutParams(screen ? -2 : -1, screen ? -2 : -1, Gravity.CENTER));
   }
 
-  /** Yan yana dizer. */
-  private void row(List<Object[]> tiles, boolean screen, int x, int y, int w, int h, int gap) {
-    int n = tiles.size();
-    for (int i = 0; i < n; i++) {
-      int each = (w - gap * (n - 1)) / n;
-      place((FrameLayout) tiles.get(i)[0], (Goz) tiles.get(i)[1], screen, x + i * (each + gap), y, each, h);
-    }
-  }
-
-  /** Web'deki düzen: kameralar üstte, ekranlar altta. */
+  /** Kareleri durum değiştikçe yeniden dizer. */
   private void arrange() {
     if (c == null || c.view == null) return;
     FrameLayout.LayoutParams own = (FrameLayout.LayoutParams) c.view.getLayoutParams();
     int W = c.mini ? own.width : c.view.getWidth(), H = c.mini ? own.height : c.view.getHeight();
     if (W <= 0 || H <= 0) return;
     boolean scr = peerScreenOn(), cam = peerCamOn(), small = c.mini || c.pip;
-    List<Object[]> cams = new ArrayList<>(), screens = new ArrayList<>();
-    if (cam) cams.add(scr ? new Object[]{c.peerBox, c.other} : new Object[]{c.farBox, c.far});
-    if (c.camOn && c.live && !(c.mini && cam)) cams.add(new Object[]{c.localBox, c.local});
-    if (scr) screens.add(new Object[]{c.farBox, c.far});
-    if (c.sharing) screens.add(new Object[]{c.mineBox, c.mine});
     for (FrameLayout f : new FrameLayout[]{c.farBox, c.peerBox, c.localBox, c.mineBox, c.meHolder, c.themHolder}) f.setVisibility(View.GONE);
     c.card.setVisibility(View.GONE);
-    if (pair()) { // Instagram gibi yan yana
-      int gap = px(4), half = (W - gap * 3) / 2, tall = H - gap * 2;
-      if (cam) place(c.farBox, c.far, false, gap, gap, half, tall);
-      else set(c.themHolder, gap, gap, half, tall, px(16));
-      if (c.camOn) place(c.localBox, c.local, false, gap * 2 + half, gap, half, tall);
-      else set(c.meHolder, gap * 2 + half, gap, half, tall, px(16));
-      ((ViewGroup) c.themBadge.getParent()).removeView(c.themBadge);
-      (cam ? c.farBox : c.themHolder).addView(c.themBadge);
-      ((ViewGroup) c.meBadge.getParent()).removeView(c.meBadge);
-      (c.camOn ? c.localBox : c.meHolder).addView(c.meBadge);
+    FrameLayout theirs = c.shown != null ? c.farBox : c.themHolder;
+    FrameLayout my = c.sharing ? c.mineBox : c.camOn ? c.localBox : c.meHolder;
+    move(c.themBadge, split() ? theirs : c.farBox);
+    move(c.meBadge, my == c.meHolder && !split() ? c.localBox : my);
+    if (split()) {
+      int gap = px(small ? 4 : 6), half = (W - gap * 3) / 2, y = gap, tall = H - gap * 2;
+      if (!small) { // kamera kırpılmasın: kareler telefon kamerasıyla aynı oranda (9:16)
+        tall = Math.min(half * 16 / 9, H - px(240));
+        y = Math.max(px(76), (H - tall) / 2 - px(30));
+      }
+      if (c.shown != null) place(c.farBox, c.far, scr, gap, y, half, tall);
+      else set(c.themHolder, gap, y, half, tall, px(16));
+      if (c.sharing) place(c.mineBox, c.mine, true, gap * 2 + half, y, half, tall);
+      else if (c.camOn) place(c.localBox, c.local, false, gap * 2 + half, y, half, tall);
+      else set(c.meHolder, gap * 2 + half, y, half, tall, px(16));
       return;
-    }
-    if (c.meBadge.getParent() != c.localBox) {
-      ((ViewGroup) c.meBadge.getParent()).removeView(c.meBadge);
-      c.localBox.addView(c.meBadge);
     }
     if (small) {
-      int gap = px(2);
-      if (!cams.isEmpty() && !screens.isEmpty()) {
-        row(cams, false, 0, 0, W, H / 2 - gap, gap);
-        row(screens, true, 0, H / 2, W, H - H / 2, gap);
-      } else if (!cams.isEmpty()) {
-        row(cams, false, 0, 0, W, H, gap);
-      } else if (!screens.isEmpty()) { // üstte ekran, altta kiminle konuştuğun
-        int top = H * 68 / 100;
-        row(screens, true, 0, 0, W, top, gap);
-        card(true, top, H - top);
-      } else card(false, 0, H);
-      if (c.mini && (!cams.isEmpty() || !screens.isEmpty())) nameTag(H);
-      return;
-    }
-    if (!cams.isEmpty() && !screens.isEmpty()) {
-      int gap = px(8), top = px(76), bottom = H - px(150), half = (bottom - top - gap) / 2;
-      row(cams, false, gap, top, W - 2 * gap, half, gap);
-      row(screens, true, gap, top + half + gap, W - 2 * gap, half, gap);
+      card(false, 0, H);
       return;
     }
     if (c.shown != null) place(c.farBox, c.far, scr, 0, 0, W, H);
-    if (c.camOn) place(c.localBox, c.local, false, W - px(110), px(14), px(96), px(136));
-    if (c.sharing) place(c.mineBox, c.mine, true, px(14), px(72), px(104), px(184));
+    if (c.sharing) place(c.mineBox, c.mine, true, W - px(110), px(14), px(96), px(170));
+    else if (c.camOn) place(c.localBox, c.local, false, W - px(110), px(14), px(96), px(170));
+  }
+
+  private static void move(View badge, FrameLayout to) {
+    if (badge.getParent() != to) {
+      ((ViewGroup) badge.getParent()).removeView(badge);
+      to.addView(badge);
+    }
+    badge.bringToFront();
   }
 
   /** strip: ekranın altındaki ince şerit; değilse tüm pencere. */
@@ -969,14 +984,6 @@ final class Arama {
     label();
   }
 
-  /** Görüntülü küçük pencerede sol altta ad ve süre. */
-  private void nameTag(int H) {
-    card(true, H - px(46), px(46));
-    c.halo.setVisibility(View.GONE);
-    c.card.setBackgroundColor(Color.TRANSPARENT);
-    c.card.setPadding(px(9), 0, px(40), 0);
-  }
-
   private void label() {
     if (c == null || c.cardTime == null) return;
     String state = c.status.getText().toString();
@@ -990,19 +997,16 @@ final class Arama {
   /** Android küçük penceresinin en/boy oranı. */
   android.util.Rational pipRatio() {
     if (c == null) return new android.util.Rational(1, 1);
-    if (anyScreen()) return new android.util.Rational(9, 16);
-    if (c.video && c.live) return new android.util.Rational(4, 3);
-    if (anyCam()) return new android.util.Rational(3, 4);
+    if (c.live && (c.video || anyCam() || anyScreen())) return new android.util.Rational(9, 8); // yan yana iki 9:16 kare
     return new android.util.Rational(1, 1);
   }
 
   /** Görüntü varsa dikey pencere, yoksa fotoğraf + ad + süre + kapatma düğmeli şerit. */
   private void miniSize() {
-    boolean video = c.video && c.live || anyCam() && c.live || anyScreen();
-    boolean two = video && pair();
+    boolean video = split();
     FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) c.view.getLayoutParams();
-    l.width = px(two ? 216 : video ? 128 : 172);
-    l.height = px(two ? 156 : video ? anyCam() && anyScreen() ? 230 : 180 : 200);
+    l.width = px(video ? 232 : 172);
+    l.height = px(video ? 204 : 200);
     c.view.setLayoutParams(l);
     FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(px(video ? 32 : 28), px(video ? 32 : 28),
         Gravity.RIGHT | (video ? Gravity.BOTTOM : Gravity.TOP));
@@ -1130,6 +1134,7 @@ final class Arama {
     x.other.release();
     flipping = false;
     a.root.removeView(x.view);
+    if (android.os.Build.VERSION.SDK_INT >= 31) a.getSystemService(AudioManager.class).clearCommunicationDevice();
     a.getSystemService(AudioManager.class).setMode(AudioManager.MODE_NORMAL);
     a.callEnded();
   }
