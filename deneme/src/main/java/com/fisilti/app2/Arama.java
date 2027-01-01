@@ -190,6 +190,8 @@ final class Arama {
       IceCandidate i = new IceCandidate(d.optString("sdpMid"), d.optInt("sdpMLineIndex"), d.optString("candidate"));
       if (c.pc != null && c.remoteSet) c.pc.addIceCandidate(i); else c.early.add(i);
     } else if (kind.equals("state")) {
+      boolean opened = d.optBoolean("cam") && !c.peerCam || d.optBoolean("scr") && !c.peerScreen;
+      if (opened) loud(); // yalnız açıldığı anda: sonra elle kapatılabilir
       c.peerCam = d.optBoolean("cam");
       c.peerScreen = d.optBoolean("scr");
       c.peerMuted = d.optBoolean("muted");
@@ -343,6 +345,20 @@ final class Arama {
     if (best != null) am.setCommunicationDevice(best); else am.clearCommunicationDevice();
   }
 
+  /** Görüntü açılınca (kimden olursa) ses hoparlöre geçer; kulaklık takılıysa dokunulmaz. */
+  private void loud() {
+    if (c.speaker || !c.out && !c.accepted) return;
+    for (android.media.AudioDeviceInfo d : a.getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+      int t = d.getType();
+      if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+          || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+          || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) return;
+    }
+    c.speaker = true;
+    route(true);
+    buttons();
+  }
+
   private void media() {
     build();
     AudioManager am = a.getSystemService(AudioManager.class);
@@ -387,6 +403,7 @@ final class Arama {
       }
       c.capturer.startCapture(1280, 720, 30);
       c.camOn = true;
+      loud();
     }
     tracks();
     paint();
