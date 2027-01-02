@@ -36,9 +36,7 @@ final class Senkron {
   private ExecutorService writer = Executors.newSingleThreadExecutor();
   private final Map<String, String[]> parts = new HashMap<>();
   private final LinkedHashMap<String, JSONObject> signals = new LinkedHashMap<>();
-  /** id: kişi (p_a = Novrx, p_b = Ada); giriş yapılmadıysa cihaz kimliği. cihaz: bu telefon. */
-  String id;
-  final String cihaz;
+  final String id;
   JSONObject docs, waiting, media;
   final File dir;
   private volatile Soket ws;
@@ -61,10 +59,7 @@ final class Senkron {
     sp = c.getSharedPreferences("mesaj", 0);
     String me = sp.getString("kimlik", null);
     if (me == null) { me = "g_" + UUID.randomUUID().toString().substring(0, 8); sp.edit().putString("kimlik", me).apply(); }
-    cihaz = me;
-    id = sp.getString("kisi", me);
-    // eski eşleşme (kelimesiz) sunucuya artık giremez: giriş ekranı yeniden gelsin
-    if (sp.getString("oda", null) != null && sp.getString("kelime", null) == null) sp.edit().remove("oda").apply();
+    id = me;
     try { docs = new JSONObject(sp.getString("docs", "{}")); waiting = new JSONObject(sp.getString("waiting", "{}")); media = new JSONObject(sp.getString("media", "{}")); }
     catch (JSONException e) { docs = new JSONObject(); waiting = new JSONObject(); media = new JSONObject(); }
   }
@@ -127,7 +122,7 @@ final class Senkron {
     if (writer.isShutdown()) writer = Executors.newSingleThreadExecutor();
     thread = new Thread(() -> {
       while (!dead && Thread.currentThread() == thread) {
-        try (Soket s = new Soket(SUNUCU + r + "&id=" + cihaz + "&k=" + java.net.URLEncoder.encode(sp.getString("kelime", ""), "UTF-8"))) {
+        try (Soket s = new Soket(SUNUCU + r + "&id=" + id)) {
           if (dead || Thread.currentThread() != thread) return;
           ws = s;
           heard = System.currentTimeMillis();

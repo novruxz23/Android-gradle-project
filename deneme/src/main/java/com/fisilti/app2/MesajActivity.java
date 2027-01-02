@@ -1162,6 +1162,8 @@ public class MesajActivity extends Activity {
     for (Map.Entry<String, JSONObject> e : recent.entrySet()) arama.onSignal(e.getKey(), e.getValue());
     if (izinler == null) izinler = new Izinler(this);
     izinler.kontrol();
+    Sunucu.karsi(this);
+    handler.postDelayed(() -> { if (Bildirim.visible && !sync.online()) { Sunucu.yokla(this); handler.postDelayed(() -> Sunucu.karsi(this), 12000); } }, 3000);
   }
 
   @Override protected void onPause() {

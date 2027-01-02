@@ -40,6 +40,48 @@ final class Sunucu {
     } catch (Exception e) { }
   }
 
+  /** Pilimi ve konumumu sunucuya bırakır: karşı taraf ben kapalıyken de görebilsin. */
+  static void bilgi(Context c, JSONObject tel, Runnable bitti) {
+    Context app = c.getApplicationContext();
+    new Thread(() -> {
+      try { if (paired(app) && tel.length() > 0) { Senkron.get(app); post(app, "/bilgi", new JSONObject().put("tel", tel)); } }
+      catch (Exception e) { }
+      if (bitti != null) bitti.run();
+    }).start();
+  }
+
+  /** Karşının sunucuda bıraktığı son bilgi; eldekinden yeniyse saklanır. */
+  static void karsi(Context c) {
+    if (!paired(c)) return;
+    Context app = c.getApplicationContext();
+    new Thread(() -> {
+      try {
+        JSONObject o = post(app, "/karsi", new JSONObject());
+        if (o == null || !o.has("b") && !o.has("lat")) return;
+        SharedPreferences sp = app.getSharedPreferences("mesaj", 0);
+        String old = sp.getString("karsi", "");
+        if (old.isEmpty() || new JSONObject(old).optLong("ts") < o.optLong("ts")) sp.edit().putString("karsi", o.toString()).apply();
+      } catch (Exception e) { }
+    }).start();
+  }
+
+  private static long yoklandi;
+
+  /**
+   * Karşı telefonu sessizce uyandırır, taze bilgisini göndersin. Sunucunun alarm ucu Firebase'e
+   * haber verdiği için, var olmayan bir alarmı "silme" komutu kullanılır (hiçbir şey yapmaz).
+   */
+  static void yokla(Context c) {
+    long now = System.currentTimeMillis();
+    if (!paired(c) || now - yoklandi < 60000) return;
+    yoklandi = now;
+    Context app = c.getApplicationContext();
+    new Thread(() -> {
+      try { post(app, "/alarm", new JSONObject().put("komut", new JSONObject().put("tip", "sil").put("rid", "yokla"))); }
+      catch (Exception e) { }
+    }).start();
+  }
+
   private static JSONObject post(Context c, String path, JSONObject body) throws Exception {
     SharedPreferences sp = c.getSharedPreferences("mesaj", 0);
     String key = sp.getString("anahtar", null);

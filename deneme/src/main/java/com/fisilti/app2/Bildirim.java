@@ -102,7 +102,29 @@ public class Bildirim extends Service implements Senkron.Dinle {
     String room = getSharedPreferences("mesaj", 0).getString("oda", null);
     if (room != null) sync.start(room);
     if (loc) watchLocation();
+    Nabiz.kur(this);
+    watchNetwork();
+    // uyandırıldıysam bekletmeden güncel bilgimi bırak
+    for (int wait : new int[]{4000, 20000}) // ikincisinde GPS yeni yeri bulmuş olur
+      h.postDelayed(() -> Sunucu.bilgi(this, info(this, fix != null ? fix : sonYer(this)), null), wait);
     return START_STICKY;
+  }
+
+  private android.net.ConnectivityManager.NetworkCallback net;
+
+  /** İnternet geri gelince: bağlantı tazelenir, bilgi hemen gider. */
+  private void watchNetwork() {
+    if (net != null || Build.VERSION.SDK_INT < 24) return;
+    net = new android.net.ConnectivityManager.NetworkCallback() {
+      @Override public void onAvailable(android.net.Network n) {
+        h.postDelayed(() -> {
+          if (sync != null && !Arama.busy) sync.wake();
+          Sunucu.bilgi(Bildirim.this, info(Bildirim.this, fix != null ? fix : sonYer(Bildirim.this)), null);
+        }, 2000);
+      }
+    };
+    try { getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(net); }
+    catch (Exception e) { net = null; }
   }
 
   private void watchLocation() {
@@ -129,11 +151,24 @@ public class Bildirim extends Service implements Senkron.Dinle {
     if (sync != null) Canli.update(this, sync, fix);
   }
 
+  /** Telefonun bildiği en yeni konum (izin yoksa null). */
+  static Location sonYer(Context c) {
+    Location best = null;
+    LocationManager m = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
+    for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
+      try {
+        Location l = m.getLastKnownLocation(p);
+        if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+      } catch (SecurityException | IllegalArgumentException e) { }
+    }
+    return best;
+  }
+
   /** Pil, şarj durumu ve konum (WebView'deki "tel" alanıyla aynı). */
-  private JSONObject info() {
+  static JSONObject info(Context c, Location fix) {
     JSONObject o = new JSONObject();
     try {
-      Intent i = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+      Intent i = c.getApplicationContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
       if (i != null) {
         int lv = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), sc = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         int st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
@@ -149,8 +184,15 @@ public class Bildirim extends Service implements Senkron.Dinle {
 
   private final Runnable tick = new Runnable() {
     public void run() {
-      sync.say("tel", info());
+      JSONObject tel = info(Bildirim.this, fix != null ? fix : sonYer(Bildirim.this));
+      sync.say("tel", tel);
       sync.say("on", visible);
+      // dakikada bir sunucuya da bırakılır; ekran açıkken karşınınki oradan tazelenir
+      if (count % 10 == 1) Sunucu.bilgi(Bildirim.this, tel, null);
+      if (visible && count % 3 == 0) {
+        Sunucu.karsi(Bildirim.this);
+        if (!sync.online()) Sunucu.yokla(Bildirim.this);
+      }
       // WebView'li (eski) uygulama alarmı sunucu kuyruğundan yollar
       if (count++ % 6 == 0) Sunucu.alarmCek(Bildirim.this);
       h.postDelayed(this, 6000);
@@ -237,6 +279,8 @@ public class Bildirim extends Service implements Senkron.Dinle {
 
   @Override public void onDestroy() {
     h.removeCallbacks(tick);
+    if (net != null) try { getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(net); } catch (Exception e) { }
+    net = null;
     if (sync != null) sync.dinleyen.remove(this);
     try { if (lm != null && ll != null) lm.removeUpdates(ll); } catch (Exception e) { }
     ll = null;

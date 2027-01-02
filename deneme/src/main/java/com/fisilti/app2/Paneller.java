@@ -1099,9 +1099,10 @@ final class Paneller {
   }
 
   private JSONObject tel() {
-    JSONObject t = a.sync.pp.optJSONObject("tel");
-    if (t != null) return t;
-    try { return new JSONObject(a.getSharedPreferences("mesaj", 0).getString("karsi", "")); } catch (JSONException e) { return null; }
+    JSONObject live = a.sync.pp.optJSONObject("tel"), kept = null;
+    try { kept = new JSONObject(a.getSharedPreferences("mesaj", 0).getString("karsi", "")); } catch (JSONException e) { }
+    if (live == null || kept != null && kept.optLong("ts") > live.optLong("ts")) return kept;
+    return live;
   }
 
   private void refreshPhone(TextView status) {
