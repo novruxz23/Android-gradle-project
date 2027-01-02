@@ -278,13 +278,13 @@ final class Paneller {
     pills.clear();
     hot = -1;
     a.overlay.setOnClickListener(v -> plusClose(null));
-    String[][] rows = {{Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}, {Ui.I_PIN, "Canlı konum", "Hareket ettikçe güncellenir"}};
-    Runnable[] act = {() -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
+    String[][] rows = {{Ui.I_GAME, "Oyunlar", "Birlikte oynayın"}, {Ui.I_FILE, "Dosya", "Telefondan seç"}, {Ui.I_PIN, "Konum", "Şu an olduğun yer"}, {Ui.I_PIN, "Canlı konum", "Hareket ettikçe güncellenir"}};
+    Runnable[] act = {() -> Oyunlar.ac(a), () -> a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 5),
         a::location,
         () -> choose("📍", "Canlı konum", "Ne kadar süre paylaşılsın?",
             new String[]{"⏱️  15 dakika", "🕐  1 saat", "🌙  8 saat"}, w -> a.location(new int[]{15, 60, 480}[w]))};
     pillActs = act;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
       Runnable r = act[i];
       LinearLayout pill = new LinearLayout(a);
       pill.setGravity(Gravity.CENTER_VERTICAL);
@@ -292,7 +292,7 @@ final class Paneller {
       pill.setPadding(px(10), 0, px(14), 0);
       pill.setElevation(px(8));
       ImageView icon = ui.iconView(rows[i][0], Color.WHITE, 23);
-      icon.setBackground(ui.pill(i == 0 ? Ui.mix(ui.accent, Color.BLACK, .3f) : ui.accent, 99, 0));
+      icon.setBackground(ui.pill(i == 1 ? Ui.mix(ui.accent, Color.BLACK, .3f) : ui.accent, 99, 0));
       pill.addView(icon, px(52), px(52));
       LinearLayout tx = new LinearLayout(a);
       tx.setOrientation(LinearLayout.VERTICAL);
@@ -303,9 +303,9 @@ final class Paneller {
       pill.setOnClickListener(v -> plusClose(r));
       pill.setOnTouchListener((v, e) -> { plusTouch(e); return true; });
       FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(px(236), px(74), Gravity.BOTTOM | Gravity.RIGHT);
-      l.setMargins(0, 0, px(14), px(256 - i * 86));
+      l.setMargins(0, 0, px(14), px(342 - i * 86));
       a.overlay.addView(pill, l);
-      ui.enter(pill, 40, 30, .6f, 380, (2 - i) * 70);
+      ui.enter(pill, 40, 30, .6f, 380, (3 - i) * 70);
     }
   }
 
@@ -350,7 +350,7 @@ final class Paneller {
       View v = pills.get(i);
       v.setOnTouchListener(null);
       v.setClickable(false);
-      v.animate().translationX(px(270)).translationY(px(24)).alpha(0).scaleX(.7f).scaleY(.7f).setStartDelay((2 - i) * 45).setDuration(220)
+      v.animate().translationX(px(270)).translationY(px(24)).alpha(0).scaleX(.7f).scaleY(.7f).setStartDelay((3 - i) * 45).setDuration(220)
           .setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
     }
     List<LinearLayout> mine = new ArrayList<>(pills);

@@ -26,7 +26,7 @@ public final class Hata extends Application {
   static File file(Context c) { return new File(c.getFilesDir(), "hata.txt"); }
 
   private static void write(Context c, String text) throws IOException {
-    String head = "A<3A v70 · Android " + Build.VERSION.RELEASE + " (" + Build.VERSION.SDK_INT + ") · "
+    String head = "A<3A v71 · Android " + Build.VERSION.RELEASE + " (" + Build.VERSION.SDK_INT + ") · "
         + Build.MANUFACTURER + " " + Build.MODEL + "\n\n";
     try (Writer w = new OutputStreamWriter(new FileOutputStream(file(c)), "UTF-8")) { w.write(head + text); }
   }
