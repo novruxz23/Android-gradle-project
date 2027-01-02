@@ -129,8 +129,7 @@ final class Eslesme {
       ui.enter(enter, 0, 14, .95f, 300, 60);
     });
     enter.setOnClickListener(v -> {
-      if (!secret.getText().toString().trim().equalsIgnoreCase("novrxkalpada")) { say.setText("Kelime yanlış, tekrar dene."); return; }
-      finish("nvrxkalpada");
+      giris(secret.getText().toString().trim().toLowerCase(java.util.Locale.ROOT));
     });
     input.addTextChangedListener(new TextWatcher() {
       public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
@@ -145,7 +144,51 @@ final class Eslesme {
       say.setText("Bağlanılıyor…");
       join(other, 0);
     });
-    new Thread(() -> { ice = Rtc.ice(); a.handler.post(this::host); }).start();
+    // 6 haneli kod kapalı: yalnızca kişisel kelimeyle girilir
+    for (int i = 0; i < card.getChildCount(); i++) card.getChildAt(i).setVisibility(View.GONE);
+    say.setText("Gizli kelimeni yaz 💗");
+    say.setVisibility(View.VISIBLE);
+    secret.setVisibility(View.VISIBLE);
+    enter.setVisibility(View.VISIBLE);
+  }
+
+  /** Kelime sunucuya sorulur; kim olduğun (Novrx / Ada) kelimeden anlaşılır. */
+  private void giris(String kelime) {
+    if (kelime.isEmpty() || finished) return;
+    say.setText("Kontrol ediliyor…");
+    String cihaz = a.sync.cihaz;
+    new Thread(() -> {
+      int kod = 0;
+      JSONObject o = null;
+      try {
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL("https://a3a-turn.eliyevnovruz001.workers.dev/giris").openConnection();
+        h.setConnectTimeout(8000);
+        h.setReadTimeout(8000);
+        h.setRequestMethod("POST");
+        h.setDoOutput(true);
+        try (java.io.OutputStream out = h.getOutputStream()) {
+          out.write(new JSONObject().put("kelime", kelime).put("id", cihaz).toString().getBytes("UTF-8"));
+        }
+        kod = h.getResponseCode();
+        if (kod == 200)
+          try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"))) {
+            o = new JSONObject(r.readLine());
+          }
+      } catch (Exception e) { }
+      int sonuc = kod;
+      JSONObject cevap = o;
+      a.handler.post(() -> {
+        if (finished) return;
+        if (cevap == null) {
+          say.setText(sonuc == 409 ? "Bu kişi için 2 cihaz zaten kayıtlı." : sonuc == 403 ? "Kelime yanlış, tekrar dene." : "Sunucuya ulaşılamadı.");
+          return;
+        }
+        String kisi = cevap.optString("kisi");
+        a.getSharedPreferences("mesaj", 0).edit().putString("kisi", kisi).putString("kelime", kelime).apply();
+        a.sync.id = kisi;
+        finish(cevap.optString("oda"));
+      });
+    }).start();
   }
 
   private void enable(boolean on) {
